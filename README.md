@@ -275,6 +275,14 @@ Source comments are in Polish; the documentation is in English and Polish. The c
 explain *why* each decision was made rather than what the code does, and they were
 written alongside the debugging that produced them.
 
----
+## Author
 
-One of the `kkr-*` tools by [@kkrysztofczyk](https://github.com/kkrysztofczyk).
+Built by **Krzysztof Krysztofczyk** — [@kkrysztofczyk](https://github.com/kkrysztofczyk).
+
+This is one of the `kkr-*` tools: small, self-contained utilities written to solve a
+problem I actually had, then cleaned up enough to be worth publishing. If you find a bug
+or want a feature, [open an issue](https://github.com/kkrysztofczyk/kkr-claude-profiles/issues) —
+it is read by a person, not a queue.
+
+If this saved you some time, a ⭐ on the repository is the only thanks the project asks
+for.

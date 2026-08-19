@@ -278,6 +278,15 @@ Komentarze w kodzie są po polsku, dokumentacja po angielsku i polsku. Komentarz
 tłumaczą *dlaczego* podjęto daną decyzję, a nie co robi linijka — powstawały razem
 z debugowaniem, które do nich doprowadziło.
 
----
+## Autor
 
-Jedno z narzędzi `kkr-*` autorstwa [@kkrysztofczyk](https://github.com/kkrysztofczyk).
+**Krzysztof Krysztofczyk** — [@kkrysztofczyk](https://github.com/kkrysztofczyk).
+
+To jedno z narzędzi `kkr-*`: małych, samodzielnych programów pisanych do problemu, który
+realnie miałem, a potem doprowadzonych do stanu, w którym warto je opublikować. Jeśli
+znajdziesz błąd albo czegoś Ci brakuje,
+[załóż zgłoszenie](https://github.com/kkrysztofczyk/kkr-claude-profiles/issues) — czyta
+je człowiek, nie kolejka.
+
+Jeśli program oszczędził Ci trochę czasu, ⭐ na repozytorium jest jedynym podziękowaniem,
+o jakie prosi.

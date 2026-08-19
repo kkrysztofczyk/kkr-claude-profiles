@@ -1,0 +1,58 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+
+PackageIdentifier: Krysztofczyk.ClaudeProfiles
+PackageVersion: 1.0.1
+PackageLocale: en-US
+
+Publisher: Krzysztof Krysztofczyk
+PublisherUrl: https://github.com/kkrysztofczyk
+PublisherSupportUrl: https://github.com/kkrysztofczyk/kkr-claude-profiles/issues
+
+PackageName: Profiles for Claude Desktop
+PackageUrl: https://github.com/kkrysztofczyk/kkr-claude-profiles
+
+License: MIT
+LicenseUrl: https://github.com/kkrysztofczyk/kkr-claude-profiles/blob/main/LICENSE
+Copyright: Copyright (c) 2026 Krzysztof Krysztofczyk
+CopyrightUrl: https://github.com/kkrysztofczyk/kkr-claude-profiles/blob/main/LICENSE
+
+ShortDescription: Run Claude Desktop under separate profiles, so several accounts can be signed in at once.
+
+Description: |-
+  Claude Desktop allows a single instance per user data directory, so only one account
+  can be signed in at a time. This launcher starts it with a different profile per
+  account, letting a personal and a work subscription run side by side in separate
+  windows.
+
+  Running it with no arguments opens a picker listing the default profile, every profile
+  found on disk, and an entry that creates the next one. There is no configuration file.
+  A single desktop shortcut therefore handles every account.
+
+  One self-contained executable: no installer, no runtime, no dependencies, nothing
+  written to the registry. It opens no network connections and does not link a
+  networking library.
+
+  Unofficial project. Not built, endorsed, or reviewed by Anthropic. "Claude" and
+  "Anthropic" are trademarks of Anthropic PBC, used descriptively to state what this
+  program works with.
+
+Moniker: claude-profiles
+Tags:
+  - claude
+  - electron
+  - launcher
+  - msix
+  - multi-account
+  - productivity
+  - profiles
+  - utility
+
+ReleaseNotesUrl: https://github.com/kkrysztofczyk/kkr-claude-profiles/releases/tag/v1.0.1
+Documentations:
+  - DocumentLabel: README
+    DocumentUrl: https://github.com/kkrysztofczyk/kkr-claude-profiles/blob/main/README.md
+  - DocumentLabel: Findings
+    DocumentUrl: https://github.com/kkrysztofczyk/kkr-claude-profiles/blob/main/FINDINGS.md
+
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

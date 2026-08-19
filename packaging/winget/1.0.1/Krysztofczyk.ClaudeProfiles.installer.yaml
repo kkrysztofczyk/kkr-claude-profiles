@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+
+PackageIdentifier: Krysztofczyk.ClaudeProfiles
+PackageVersion: 1.0.1
+
+# Wydanie to pojedynczy plik .exe bez instalatora, wiec typem jest "portable":
+# winget kopiuje go do wlasnego katalogu i zaklada alias uruchomieniowy.
+# Odinstalowanie przez "winget uninstall" usuwa plik i alias.
+InstallerType: portable
+InstallerLocale: en-US
+MinimumOSVersion: 10.0.17763.0
+ReleaseDate: 2026-08-05
+InstallModes:
+  - interactive
+  - silent
+UpgradeBehavior: install
+
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/kkrysztofczyk/kkr-claude-profiles/releases/download/v1.0.1/claude-profiles.exe
+    InstallerSha256: 830DC918EF75A89F5122111902E92B46FD4EC05FD8D6ACD4CA312440248D4265
+    # Nazwa polecenia po instalacji: "claude-profiles" z dowolnego terminala.
+    Commands:
+      - claude-profiles
+
+ManifestType: installer
+ManifestVersion: 1.6.0

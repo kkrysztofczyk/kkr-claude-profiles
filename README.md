@@ -20,6 +20,12 @@ a personal and a work subscription can run side by side.
 
 ## Quick start
 
+```
+winget install Krysztofczyk.ClaudeProfiles
+```
+
+Or without winget:
+
 1. Download **`claude-profiles.exe`** from the [latest release](https://github.com/kkrysztofczyk/kkr-claude-profiles/releases/latest)
 2. Put it wherever you like — the desktop is fine
 3. Double-click it
@@ -53,8 +59,15 @@ binary, and neither takes long.
 ## Verify it yourself
 
 You do not have to take the binary on trust. Every release is built by GitHub Actions
-from the tagged commit, so it is reproducible from public source, and the checksum is
-published alongside it:
+from the tagged commit — and GitHub cryptographically signs a statement saying exactly
+that. One command verifies it, if you have the [GitHub CLI](https://cli.github.com):
+
+```
+gh attestation verify claude-profiles.exe --repo kkrysztofczyk/kkr-claude-profiles
+```
+
+That ties the file to the commit and the workflow that produced it. A checksum only
+proves the file matches itself, but it is there too:
 
 ```powershell
 Get-FileHash claude-profiles.exe -Algorithm SHA256
@@ -159,6 +172,7 @@ gone.
 | 0    | launched, or the picker was dismissed |
 | 1    | error — details are shown in a dialog |
 | 2    | invalid arguments |
+| 3    | Claude Desktop is not installed |
 
 ## Log
 

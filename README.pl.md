@@ -20,6 +20,12 @@ każdego konta, więc subskrypcja prywatna i firmowa mogą działać obok siebie
 
 ## Szybki start
 
+```
+winget install Krysztofczyk.ClaudeProfiles
+```
+
+Albo bez wingeta:
+
 1. Pobierz **`claude-profiles.exe`** z [najnowszego wydania](https://github.com/kkrysztofczyk/kkr-claude-profiles/releases/latest)
 2. Połóż gdziekolwiek — pulpit w zupełności wystarczy
 3. Kliknij dwa razy
@@ -55,8 +61,15 @@ zajmuje dużo czasu.
 ## Sprawdź to sam
 
 Nie musisz wierzyć binarce na słowo. Każde wydanie jest budowane przez GitHub Actions
-z otagowanego commita, więc jest odtwarzalne z publicznego kodu, a suma kontrolna jest
-opublikowana obok:
+z otagowanego commita — a GitHub kryptograficznie podpisuje oświadczenie, że tak właśnie
+było. Jedno polecenie to sprawdza, jeśli masz [GitHub CLI](https://cli.github.com):
+
+```
+gh attestation verify claude-profiles.exe --repo kkrysztofczyk/kkr-claude-profiles
+```
+
+Wiąże to plik z konkretnym commitem i procesem budowania. Suma kontrolna dowodzi tylko
+tego, że plik zgadza się sam ze sobą, ale też jest:
 
 ```powershell
 Get-FileHash claude-profiles.exe -Algorithm SHA256
@@ -161,6 +174,7 @@ pozbyć.
 | 0   | uruchomiono albo zamknięto okno wyboru |
 | 1   | błąd — szczegóły w oknie dialogowym |
 | 2   | nieprawidłowe argumenty |
+| 3   | Claude Desktop nie jest zainstalowany |
 
 ## Log
 

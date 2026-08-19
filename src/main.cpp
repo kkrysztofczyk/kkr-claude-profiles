@@ -39,6 +39,7 @@ constexpr wchar_t kAppUserModelId[]    = L"Claude_pzs8sxrjxfjjc!Claude";
 constexpr wchar_t kExeRelativePath[]   = L"app\\Claude.exe";
 constexpr wchar_t kProfilePrefix[]     = L"Claude-konto";
 constexpr wchar_t kTitle[]             = L"Profiles for Claude Desktop";
+constexpr wchar_t kDownloadUrl[]       = L"https://claude.ai/download";
 
 // Konto 1 to profil domyslny, wiec nie ma wlasnego katalogu - numeracja katalogow
 // zaczyna sie od 2 (Claude-konto2).
@@ -70,6 +71,46 @@ void ShowError(PCWSTR heading, const std::wstring& detail) {
         const std::wstring fallback = std::wstring(heading) + L"\n\n" + detail;
         MessageBoxW(nullptr, fallback.c_str(), kTitle, MB_ICONERROR | MB_OK);
     }
+}
+
+// Brak Claude Desktop to nie awaria programu, tylko niespelniony warunek wstepny -
+// najczestszy powod, dla ktorego nic sie nie dzieje. Dlatego osobne okno: ikona
+// informacyjna zamiast bledu, jedno zdanie zamiast diagnostyki i przycisk, ktory
+// prowadzi do rozwiazania. Szczegoly techniczne ida do logu, nie na ekran.
+void ShowClaudeMissing(const std::wstring& diagnostic) {
+    WriteLog(L"Claude Desktop nie znaleziony: " + diagnostic);
+
+    constexpr int kGetClaudeButton = 101;
+    const TASKDIALOG_BUTTON buttons[] = {{kGetClaudeButton, L"Pobierz Claude Desktop"}};
+
+    TASKDIALOGCONFIG config = {};
+    config.cbSize             = sizeof(config);
+    config.dwFlags            = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
+    config.dwCommonButtons    = TDCBF_CLOSE_BUTTON;
+    config.pszWindowTitle     = kTitle;
+    config.pszMainIcon        = TD_INFORMATION_ICON;
+    config.pszMainInstruction = L"Nie znaleziono Claude Desktop";
+    config.pszContent =
+        L"Ten program nie zawiera Claude Desktop — tylko go uruchamia, na osobnych "
+        L"profilach, żeby kilka kont mogło być zalogowanych równocześnie.\n\n"
+        L"Zainstaluj Claude Desktop, a potem uruchom ten program ponownie.";
+    config.pButtons = buttons;
+    config.cButtons = ARRAYSIZE(buttons);
+
+    int pressed = 0;
+    if (SUCCEEDED(TaskDialogIndirect(&config, &pressed, nullptr, nullptr))) {
+        if (pressed == kGetClaudeButton) {
+            ShellExecuteW(nullptr, L"open", kDownloadUrl, nullptr, nullptr, SW_SHOWNORMAL);
+        }
+        return;
+    }
+
+    const std::wstring fallback =
+        L"Nie znaleziono Claude Desktop.\n\n"
+        L"Ten program uruchamia Claude Desktop na osobnych profilach, "
+        L"ale nie zawiera samej aplikacji.\n\n"
+        L"Pobierz ją z " + std::wstring(kDownloadUrl) + L" i spróbuj ponownie.";
+    MessageBoxW(nullptr, fallback.c_str(), kTitle, MB_ICONINFORMATION | MB_OK);
 }
 
 // --- ustalanie sciezek -----------------------------------------------------
@@ -302,18 +343,17 @@ std::vector<ChooserItem> BuildChooserItems(const std::vector<std::wstring>& prof
     // Konto 1 jest profilem domyslnym: to ono startuje przy uruchomieniu Claude
     // z menu Start, z paska zadan i przy otwarciu linku claude://.
     items.push_back({L"Konto 1",
-                     L"Startuje z menu Start i paska zadań, obsługuje linki claude://",
+                     L"To samo, które otwiera się z menu Start i z paska zadań",
                      true});
 
     for (const std::wstring& profile : profiles) {
         const int number = ProfileNumber(profile);
         const std::wstring title = number > 0 ? L"Konto " + std::to_wstring(number) : profile;
-        items.push_back({title, L"Osobny profil w katalogu " + profile, false});
+        items.push_back({title, L"Osobne logowanie, własne okno i ustawienia", false});
     }
 
     items.push_back({L"Nowe konto",
-                     L"Utworzy profil " + NextProfileName(profiles) +
-                         L" i otworzy okno logowania",
+                     L"Otworzy puste okno logowania dla kolejnego konta",
                      false});
     return items;
 }
@@ -397,10 +437,13 @@ bool LaunchDefaultProfile() {
     const HRESULT hr = ActivatePackage(&processId);
     if (FAILED(hr)) {
         WriteLog(L"LaunchDefaultProfile: ActivatePackage nie powiodlo sie, HRESULT=" + FormatHResult(hr));
-        ShowError(L"Nie udało się uruchomić Claude Desktop",
-                  L"Aktywacja pakietu nie powiodła się (HRESULT " + FormatHResult(hr) + L").\n\n"
-                  L"AppUserModelId: " + kAppUserModelId + L"\n\n"
-                  L"Sprawdź, czy aplikacja jest zainstalowana.");
+        ShowError(L"Nie udało się otworzyć Claude Desktop",
+                  L"Windows odmówił uruchomienia aplikacji.\n\n"
+                  L"Spróbuj otworzyć Claude Desktop normalnie — z menu Start. Jeśli tam "
+                  L"też nie działa, problem jest po stronie samej aplikacji, nie tego "
+                  L"programu; pomaga zwykle jej ponowna instalacja.\n\n"
+                  L"Szczegóły techniczne: HRESULT " + FormatHResult(hr) +
+                  L", AppUserModelId " + kAppUserModelId + L".");
         return false;
     }
     WriteLog(L"LaunchDefaultProfile: OK, processId=" + std::to_wstring(processId));
@@ -415,19 +458,19 @@ bool LaunchWithProfile(const std::wstring& profileName) {
 
     if (!IsValidProfileName(profileName)) {
         WriteLog(L"LaunchWithProfile: nieprawidlowa nazwa profilu");
-        ShowError(L"Nieprawidlowa nazwa profilu",
+        ShowError(L"Nieprawidłowa nazwa profilu",
                   L"Podano: " + profileName + L"\n\n"
-                  L"Dozwolona jest nazwa pojedynczego katalogu, bez separatorow sciezki.");
+                  L"Nazwa profilu to nazwa jednego katalogu — bez ukośników, dwukropków "
+                  L"i znaków < > : \" | ? *");
         return false;
     }
 
     std::wstring diagnostic;
     const PackageInfo package = ResolvePackage(&diagnostic);
     if (package.exePath.empty()) {
-        WriteLog(L"LaunchWithProfile: ResolvePackage nie powiodlo sie: " + diagnostic);
-        ShowError(L"Nie znaleziono Claude Desktop",
-                  L"Pakiet " + std::wstring(kPackageFamilyName) + L" nie został odnaleziony.\n\n"
-                  + diagnostic);
+        // W praktyce nieosiagalne - wWinMain sprawdza to wczesniej. Zostaje na wypadek
+        // odinstalowania Claude w trakcie dzialania programu.
+        ShowClaudeMissing(diagnostic);
         return false;
     }
     WriteLog(L"LaunchWithProfile: exePath=" + package.exePath + L"  fullName=" +
@@ -435,8 +478,11 @@ bool LaunchWithProfile(const std::wstring& profileName) {
 
     const std::wstring appData = RoamingAppData();
     if (appData.empty()) {
-        ShowError(L"Nie udalo sie odczytac sciezki %APPDATA%",
-                  L"SHGetKnownFolderPath zwrocil blad dla FOLDERID_RoamingAppData.");
+        ShowError(L"Nie udało się znaleźć folderu danych aplikacji",
+                  L"Windows nie podał ścieżki do folderu AppData, w którym trzymane są "
+                  L"profile kont.\n\n"
+                  L"To nietypowa awaria systemu — zwykle pomaga ponowne zalogowanie się "
+                  L"do Windows.");
         return false;
     }
 
@@ -492,8 +538,13 @@ bool LaunchWithProfile(const std::wstring& profileName) {
 
     if (process == nullptr) {
         WriteLog(L"LaunchWithProfile: zadna metoda nie zadzialala");
-        ShowError(L"Nie udało się uruchomić Claude Desktop",
-                  L"Żadna z metod uruchomienia nie zadziałała:\n\n" + attempts);
+        ShowError(L"Nie udało się otworzyć dodatkowego konta",
+                  L"Windows nie pozwolił uruchomić Claude Desktop z osobnym profilem.\n\n"
+                  L"Konto domyślne powinno nadal działać — wybierz je w oknie startowym "
+                  L"albo otwórz Claude Desktop z menu Start.\n\n"
+                  L"Pełny przebieg zapisano w logu:\n"
+                  L"%LOCALAPPDATA%\\KKr\\ClaudeProfiles\\claude-profiles.log\n\n"
+                  L"Szczegóły techniczne:\n" + attempts);
         return false;
     }
 
@@ -531,12 +582,16 @@ bool LaunchWithProfile(const std::wstring& profileName) {
         return true;
     }
 
-    ShowError(L"Nie udało się otworzyć drugiej instancji",
-              L"Metoda: " + strategy + L"\n\n"
-              L"Proces Claude zakończył się natychmiast (kod " + std::to_wstring(exitCode) +
-              L") i nie utworzył katalogu profilu:\n" + profileDir +
-              L"\n\nSzczegóły w logu:\n%LOCALAPPDATA%\\KKr\\ClaudeProfiles\\claude-profiles.log" +
-              (attempts.empty() ? L"" : L"\n\nWcześniejsze próby:\n" + attempts));
+    ShowError(L"Konto nie otworzyło się",
+              L"Claude Desktop wystartował, ale zamknął się od razu i nie utworzył "
+              L"profilu dla tego konta.\n\n"
+              L"Najczęstsza przyczyna to trwająca aktualizacja Claude Desktop — otwórz go "
+              L"raz normalnie z menu Start, poczekaj aż się uruchomi, i spróbuj ponownie.\n\n"
+              L"Pełny przebieg zapisano w logu:\n"
+              L"%LOCALAPPDATA%\\KKr\\ClaudeProfiles\\claude-profiles.log\n\n"
+              L"Szczegóły techniczne: metoda „" + strategy + L"”, kod wyjścia " +
+              std::to_wstring(exitCode) + L", oczekiwany profil " + profileDir +
+              (attempts.empty() ? L"" : L"\nWcześniejsze próby:\n" + attempts));
     return false;
 }
 
@@ -600,8 +655,10 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (argv == nullptr) {
         WriteLog(L"CommandLineToArgvW nie powiodlo sie, blad=" + std::to_wstring(GetLastError()));
-        ShowError(L"Nie udalo sie odczytac linii polecen",
-                  L"CommandLineToArgvW zwrocil blad " + std::to_wstring(GetLastError()) + L".");
+        ShowError(L"Nie udało się odczytać argumentów",
+                  L"Windows zwrócił błąd " + std::to_wstring(GetLastError()) +
+                  L" przy odczycie sposobu uruchomienia programu.\n\n"
+                  L"Spróbuj uruchomić go ponownie, bez dodatkowych argumentów.");
         return 1;
     }
 
@@ -635,8 +692,22 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) {
         WriteLog(L"CoInitializeEx nie powiodlo sie");
-        ShowError(L"Blad inicjalizacji COM", L"CoInitializeEx nie powiodlo sie.");
+        ShowError(L"Nie udało się uruchomić programu",
+                  L"Windows nie pozwolił zainicjować mechanizmu COM, którego ten program "
+                  L"potrzebuje do uruchomienia Claude Desktop.\n\n"
+                  L"Zwykle pomaga ponowne uruchomienie komputera.");
         return 1;
+    }
+
+    // Brak Claude Desktop sprawdzamy TU, przed pokazaniem czegokolwiek. Wczesniej
+    // uzytkownik najpierw wybieral konto, a dopiero potem dowiadywal sie, ze nie ma
+    // czego uruchomic - i to komunikatem z nazwa pakietu zamiast wyjasnienia.
+    std::wstring resolveDiagnostic;
+    if (ResolvePackage(&resolveDiagnostic).exePath.empty()) {
+        ShowClaudeMissing(resolveDiagnostic);
+        CoUninitialize();
+        WriteLog(L"=== koniec ===  kod wyjscia=3");
+        return 3;
     }
 
     // Bez argumentow pokazujemy okno wyboru - dzieki temu jeden skrot na pulpicie

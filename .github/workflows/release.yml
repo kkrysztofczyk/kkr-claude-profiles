@@ -13,7 +13,9 @@ on:
         required: true
 
 permissions:
-  contents: write   # potrzebne do utworzenia wydania
+  contents: write       # potrzebne do utworzenia wydania
+  id-token: write       # OIDC - GitHub podpisuje poswiadczenie pochodzenia
+  attestations: write   # zapis poswiadczenia przy wydaniu
 
 jobs:
   release:
@@ -42,6 +44,16 @@ jobs:
           $hash = (Get-FileHash dist\claude-profiles.exe -Algorithm SHA256).Hash
           "$hash  claude-profiles.exe" | Out-File dist\SHA256SUMS.txt -Encoding ascii
           Write-Host "SHA256: $hash"
+
+      # Poswiadczenie pochodzenia: GitHub podpisuje binarke swoim kluczem przez OIDC
+      # (Sigstore) i publikuje dowod, ze ten konkretny plik powstal z tego commita,
+      # w tym workflow. Mocniejsze niz suma kontrolna, bo wiaze plik ze zrodlem
+      # i procesem budowania, a nie tylko sam ze soba. Weryfikacja u uzytkownika:
+      #   gh attestation verify claude-profiles.exe --repo <owner>/<repo>
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/claude-profiles.exe
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
@@ -97,9 +109,20 @@ jobs:
 
             ### Verify the download
 
+            This binary was built by GitHub Actions from the tagged commit, not uploaded
+            from anyone's machine — and GitHub signed a statement saying so. If you have
+            the [GitHub CLI](https://cli.github.com), one command checks it
+            cryptographically:
+
+            ```
+            gh attestation verify claude-profiles.exe --repo kkrysztofczyk/kkr-claude-profiles
+            ```
+
+            That proves which commit and which workflow produced this exact file. A
+            plain checksum only proves the file matches itself:
+
             ```powershell
             Get-FileHash claude-profiles.exe -Algorithm SHA256
             ```
 
-            Compare with `SHA256SUMS.txt` below. This binary was built by GitHub Actions
-            from the tagged commit, not uploaded from anyone's machine.
+            Compare with `SHA256SUMS.txt` below.

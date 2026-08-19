@@ -467,9 +467,14 @@ void CenterOnCursorMonitor(HWND window, int width, int height) {
 // last-error, wiec czytanie go w tej funkcji pokazywaloby przypadkowy kod.
 void ReportStartupFailure(PCWSTR step, DWORD code) {
     WriteLog(L"chooser: awaria startu w kroku " + std::wstring(step) + L", kod=" + std::to_wstring(code));
-    const std::wstring text = std::wstring(L"Nie udało się otworzyć okna wyboru konta.\n\n")
-                              + step + L" (kod " + std::to_wstring(code) + L").\n\n"
-                              L"Uruchom launcher z numerem konta, aby pominąć to okno.";
+    const std::wstring text = L"Nie udało się otworzyć okna wyboru konta.\n\n"
+                              L"Windows odmówił utworzenia okna — zwykle pomaga ponowne "
+                              L"uruchomienie komputera.\n\n"
+                              L"Możesz też pominąć to okno i uruchomić konto od razu, "
+                              L"podając jego numer, na przykład:\n"
+                              L"claude-profiles.exe 2\n\n"
+                              L"Szczegóły techniczne: " + std::wstring(step) + L", kod " +
+                              std::to_wstring(code) + L".";
     MessageBoxW(nullptr, text.c_str(), kWindowTitle, MB_ICONERROR | MB_OK);
 }
 

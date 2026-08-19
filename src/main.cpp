@@ -717,7 +717,15 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         const std::vector<std::wstring> profiles = EnumerateProfiles();
         WriteLog(L"wykryte profile: " + std::to_wstring(profiles.size()));
 
-        const int choice = ShowChooser(instance, BuildChooserItems(profiles));
+        // Katalog, w ktorym dane profili leza NAPRAWDE. Przez wirtualizacje kontenera
+        // nie jest to sciezka z --user-data-dir, wiec bez tego przycisku uzytkownik
+        // nie ma jak znalezc swoich danych.
+        std::wstring profilesFolder = VirtualizedRoaming();
+        if (profilesFolder.empty()) {
+            profilesFolder = RoamingAppData();
+        }
+
+        const int choice = ShowChooser(instance, BuildChooserItems(profiles), profilesFolder);
         if (choice == kNoChoice) {
             exitCode = invalid ? 2 : 0;
         } else if (choice == 0) {

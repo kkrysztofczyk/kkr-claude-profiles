@@ -58,6 +58,15 @@ Zwykłe `Start-Process` nie wystarczy — dziedziczy kontener po procesie nadrz�
 **Tytuł okna zawiera datę builda.** Jeśli objaw nie pasuje do kodu, najpierw sprawdź,
 czy uruchamiana wersja to na pewno ostatnia kompilacja.
 
+**Brak Claude Desktop sprawdzamy na starcie**, w `wWinMain`, przed pokazaniem okna
+wyboru — i kończymy kodem wyjścia **3**. Wcześniej użytkownik najpierw wybierał konto,
+a dopiero potem dowiadywał się, że nie ma czego uruchomić. Okno `ShowClaudeMissing()`
+ma przycisk prowadzący do pobrania aplikacji.
+
+**Przycisk „Pokaż pliki profili"** w oknie wyboru otwiera katalog, w którym dane
+profili leżą naprawdę (ścieżka zwirtualizowana, nie ta z `--user-data-dir`). Ścieżkę
+podaje `main.cpp` przez trzeci argument `ShowChooser()`; pusty ciąg ukrywa przycisk.
+
 **Log jest pierwszym miejscem do zajrzenia:**
 `%LOCALAPPDATA%\KKr\ClaudeProfiles\claude-profiles.log`. Notuje tryb, ustaloną ścieżkę
 pakietu, wybraną kartę, każdą próbę uruchomienia z kodem błędu i wynik weryfikacji.

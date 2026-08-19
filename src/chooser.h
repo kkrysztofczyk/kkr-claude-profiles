@@ -15,8 +15,14 @@ struct ChooserItem {
 
 // Pokazuje okno wyboru konta i czeka na decyzje uzytkownika.
 // Zwraca indeks wybranej pozycji albo kNoChoice, gdy okno zamknieto bez wyboru.
+//
+// profilesFolder to katalog, w ktorym FAKTYCZNIE leza dane profili - przez
+// wirtualizacje kontenera MSIX nie jest to ta sciezka, ktora dostaje
+// --user-data-dir, wiec uzytkownik nie ma szans jej odgadnac. Okno pokazuje
+// przycisk otwierajacy ten folder; pusty ciag ukrywa przycisk.
 constexpr int kNoChoice = -1;
-int ShowChooser(HINSTANCE instance, const std::vector<ChooserItem>& items);
+int ShowChooser(HINSTANCE instance, const std::vector<ChooserItem>& items,
+                const std::wstring& profilesFolder);
 
 // Dopisuje znaczony czasem wiersz do
 // %LOCALAPPDATA%\KKr\ClaudeProfiles\claude-profiles.log.

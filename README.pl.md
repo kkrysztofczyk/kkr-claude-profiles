@@ -280,13 +280,6 @@ z debugowaniem, które do nich doprowadziło.
 
 ## Autor
 
-**Krzysztof Krysztofczyk** — [@kkrysztofczyk](https://github.com/kkrysztofczyk).
-
-To jedno z narzędzi `kkr-*`: małych, samodzielnych programów pisanych do problemu, który
-realnie miałem, a potem doprowadzonych do stanu, w którym warto je opublikować. Jeśli
-znajdziesz błąd albo czegoś Ci brakuje,
-[załóż zgłoszenie](https://github.com/kkrysztofczyk/kkr-claude-profiles/issues) — czyta
-je człowiek, nie kolejka.
-
-Jeśli program oszczędził Ci trochę czasu, ⭐ na repozytorium jest jedynym podziękowaniem,
-o jakie prosi.
+**Krzysztof Krysztofczyk** — [@kkrysztofczyk](https://github.com/kkrysztofczyk). Jedno
+z narzędzi `kkr-*`: małych, samodzielnych programów na Windows. Błędy i pomysły →
+[zgłoszenia](https://github.com/kkrysztofczyk/kkr-claude-profiles/issues).

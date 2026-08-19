@@ -11,6 +11,7 @@
 #include "chooser.h"
 
 #include <objidl.h>
+#include <shellapi.h>
 #include <windowsx.h>
 
 #include <dwmapi.h>
@@ -127,9 +128,16 @@ struct State {
     HFONT             fontBody = nullptr;
     HFONT             fontBadge = nullptr;
     std::vector<Card> cards;
+
+    // Przycisk otwierajacy katalog z danymi profili. Prostokat liczymy przy
+    // rysowaniu, bo zalezy od szerokosci tekstu; pusty = przycisku nie ma.
+    std::wstring folderPath;
+    RECT         folderButton = {};
+    bool         folderHovered = false;
 };
 
-constexpr wchar_t kBadgeText[] = L"DOMYŚLNY";
+constexpr wchar_t kBadgeText[]        = L"DOMYŚLNY";
+constexpr wchar_t kFolderButtonText[] = L"Pokaż pliki profili";
 
 int Scale(int value, UINT dpi) {
     return MulDiv(value, static_cast<int>(dpi), 96);
@@ -232,6 +240,19 @@ void LayoutBadges(HDC dc, State* state) {
 
         card.badge = {left, top, left + badge.cx + padding * 2, top + badge.cy + Scale(3, state->dpi)};
     }
+
+    // Przycisk "Pokaz pliki profili" - dosuniety do prawej krawedzi stopki.
+    state->folderButton = {};
+    if (!state->folderPath.empty()) {
+        const SIZE text    = MeasureText(dc, kFolderButtonText, state->fontBody);
+        const int  padX    = Scale(12, state->dpi);
+        const int  padY    = Scale(6, state->dpi);
+        const int  right   = Scale(kWidth - kMargin, state->dpi);
+        const int  bottom  = Scale(state->height - 14, state->dpi);
+
+        state->folderButton = {right - text.cx - padX * 2, bottom - text.cy - padY * 2,
+                               right, bottom};
+    }
 }
 
 void Paint(HWND window, State* state) {
@@ -268,6 +289,14 @@ void Paint(HWND window, State* state) {
                 FillRoundedRect(&graphics, card.badge, Scale(kBadgeRadius, state->dpi),
                                 state->palette.badge, nullptr);
             }
+        }
+
+        // Przycisk stopki. Bez wypelnienia dopoki nie ma na nim myszy - to akcja
+        // poboczna i nie ma konkurowac uwaga z kartami kont.
+        if (!IsRectEmpty(&state->folderButton)) {
+            FillRoundedRect(&graphics, state->folderButton, Scale(kBadgeRadius, state->dpi),
+                            state->folderHovered ? state->palette.cardHover : state->palette.background,
+                            &state->palette.border);
         }
     }
 
@@ -309,12 +338,22 @@ void Paint(HWND window, State* state) {
                   DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
     }
 
+    // Tekst stopki konczy sie przed przyciskiem, zeby sie z nim nie zachodzily.
     RECT footer = {margin, Scale(state->height - 44, state->dpi), textRight,
                    Scale(state->height - 8, state->dpi)};
+    if (!IsRectEmpty(&state->folderButton)) {
+        footer.right = state->folderButton.left - Scale(12, state->dpi);
+    }
     DrawLabel(dc,
               L"Każde konto ma własny profil, więc okna mogą działać równocześnie.",
               footer, state->fontBody, state->palette.textSecondary,
               DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+
+    if (!IsRectEmpty(&state->folderButton)) {
+        DrawLabel(dc, kFolderButtonText, state->folderButton, state->fontBody,
+                  state->folderHovered ? state->palette.text : state->palette.textSecondary,
+                  DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+    }
 
     BitBlt(screenDc, 0, 0, client.right, client.bottom, dc, 0, 0, SRCCOPY);
 
@@ -322,6 +361,28 @@ void Paint(HWND window, State* state) {
     DeleteObject(buffer);
     DeleteDC(dc);
     EndPaint(window, &paint);
+}
+
+bool PointOverFolderButton(const State* state, POINT point) {
+    return !IsRectEmpty(&state->folderButton) && PtInRect(&state->folderButton, point);
+}
+
+// Katalog moze jeszcze nie istniec, gdy zaden dodatkowy profil nie byl uzywany -
+// wtedy otwieramy najblizszy istniejacy katalog nadrzedny zamiast pokazywac blad.
+void OpenProfilesFolder(State* state) {
+    std::wstring path = state->folderPath;
+    while (!path.empty() && GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        const size_t slash = path.find_last_of(L'\\');
+        if (slash == std::wstring::npos) {
+            break;
+        }
+        path.erase(slash);
+    }
+    if (path.empty()) {
+        return;
+    }
+    WriteLog(L"chooser: otwarto katalog profili " + path);
+    ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
 void Commit(HWND window, State* state, int index) {
@@ -363,7 +424,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case WM_SETCURSOR:
             // Bez tego kursor wracalby do strzalki przy kazdym ruchu myszy.
             if (LOWORD(lParam) == HTCLIENT) {
-                SetCursor(LoadCursorW(nullptr, state->hovered >= 0 ? IDC_HAND : IDC_ARROW));
+                const bool clickable = state->hovered >= 0 || state->folderHovered;
+                SetCursor(LoadCursorW(nullptr, clickable ? IDC_HAND : IDC_ARROW));
                 return TRUE;
             }
             break;
@@ -376,8 +438,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             }
             const POINT point = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
             const int hovered = CardAtPoint(state, point);
-            if (hovered != state->hovered) {
+            const bool overFolder = PointOverFolderButton(state, point);
+            if (hovered != state->hovered || overFolder != state->folderHovered) {
                 state->hovered = hovered;
+                state->folderHovered = overFolder;
                 InvalidateRect(window, nullptr, FALSE);
             }
             return 0;
@@ -385,14 +449,19 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 
         case WM_MOUSELEAVE:
             state->tracking = false;
-            if (state->hovered != -1) {
+            if (state->hovered != -1 || state->folderHovered) {
                 state->hovered = -1;
+                state->folderHovered = false;
                 InvalidateRect(window, nullptr, FALSE);
             }
             return 0;
 
         case WM_LBUTTONUP: {
             const POINT point = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            if (PointOverFolderButton(state, point)) {
+                OpenProfilesFolder(state);
+                return 0;  // okno zostaje otwarte - to akcja poboczna, nie wybor konta
+            }
             const int index = CardAtPoint(state, point);
             if (index >= 0) {
                 Commit(window, state, index);
@@ -480,7 +549,8 @@ void ReportStartupFailure(PCWSTR step, DWORD code) {
 
 }  // namespace
 
-int ShowChooser(HINSTANCE instance, const std::vector<ChooserItem>& items) {
+int ShowChooser(HINSTANCE instance, const std::vector<ChooserItem>& items,
+                const std::wstring& profilesFolder) {
     if (items.empty()) {
         return kNoChoice;
     }
@@ -499,6 +569,7 @@ int ShowChooser(HINSTANCE instance, const std::vector<ChooserItem>& items) {
     state.palette = MakePalette(dark);
     state.icon = LoadIconW(instance, MAKEINTRESOURCEW(1));
     state.height = ContentHeight(items.size());
+    state.folderPath = profilesFolder;
 
     state.cards.reserve(items.size());
     for (const ChooserItem& item : items) {

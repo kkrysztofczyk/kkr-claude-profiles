@@ -123,6 +123,43 @@ Started with no arguments it opens its own picker window, so a single desktop sh
 handles every account. The picker lists the default profile, every profile it finds on
 disk, and an entry that creates the next one — there is no configuration file to edit.
 
+### Signing in to a second account
+
+> **Use email and a one-time code. "Continue with Google" only works for account 1.**
+
+Windows registers the `claude://` link handler once, for the whole system, so every
+sign-in redirect comes back to the first account no matter which window started it.
+Google, and any other browser-based sign-in, therefore cannot complete in a second
+instance.
+
+Email sign-in has no such problem: Claude sends a one-time code, you type it into the
+same window, and nothing leaves the app. Once signed in, the session persists in that
+profile — you do this once per account.
+
+### Removing an account you created by mistake
+
+Clicking **New account** twice leaves an empty profile that keeps showing up in the
+picker. There is no delete button — a profile is just a folder, so you remove it by
+deleting that folder.
+
+1. **Close the Claude window using that profile first.** Its files stay locked while it
+   runs, and a half-deleted profile is worse than none.
+2. Click **Show profile files** in the picker, or run the commands below.
+3. Delete the folder named after the account, e.g. `Claude-konto4`.
+
+The catch: the same profile exists in **two** places, and deleting only one leaves the
+account still listed. This one-liner removes both — change the name first:
+
+```powershell
+$name = 'Claude-konto4'
+Remove-Item "$env:APPDATA\$name" -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item "$env:LOCALAPPDATA\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\$name" -Recurse -Force -ErrorAction SilentlyContinue
+```
+
+Numbering always continues from the highest existing profile, so deleting `Claude-konto4`
+makes the next new account reuse that number. Deleting a profile signs that account out
+on this machine and nothing else — your conversations live on the server.
+
 ## Requirements
 
 - Windows 10 or 11
@@ -239,10 +276,9 @@ actually does.
 
 **Deep links always open account 1.** The `claude://` protocol is registered system-wide
 against the bare application, with no `--user-data-dir`. All deep links and OAuth
-callbacks therefore reach the default profile. The practical consequence: signing in with
-"Continue with Google" does not work in a secondary instance — use email plus a one-time
-code, which happens entirely inside the app window. This is a system-level constraint:
-two processes cannot share one protocol registration.
+callbacks therefore reach the default profile — which is why secondary accounts must be
+signed in with [email and a one-time code](#signing-in-to-a-second-account). This is a
+system-level constraint: two processes cannot share one protocol registration.
 
 **Profile directories are not where `--user-data-dir` points.** Claude runs inside an
 MSIX container, so its writes to `%APPDATA%` are redirected into the package's

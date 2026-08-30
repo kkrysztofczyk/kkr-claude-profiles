@@ -17,8 +17,8 @@ Najprościej narzędziem `wingetcreate`, które samo policzy sumę kontrolną i 
 winget install Microsoft.WingetCreate
 
 wingetcreate update Krysztofczyk.ClaudeProfiles `
-  --version 1.0.2 `
-  --urls https://github.com/kkrysztofczyk/kkr-claude-profiles/releases/download/v1.0.2/claude-profiles.exe `
+  --version 1.0.3 `
+  --urls https://github.com/kkrysztofczyk/kkr-claude-profiles/releases/download/v1.0.3/claude-profiles.exe `
   --submit
 ```
 
@@ -30,20 +30,20 @@ Sumę kontrolną bierz **z opublikowanego wydania**, nie z lokalnego builda — 
 odpowiadać dokładnie temu plikowi, który winget pobierze:
 
 ```powershell
-(Invoke-WebRequest https://github.com/kkrysztofczyk/kkr-claude-profiles/releases/download/v1.0.2/SHA256SUMS.txt -UseBasicParsing).Content
+(Invoke-WebRequest https://github.com/kkrysztofczyk/kkr-claude-profiles/releases/download/v1.0.3/SHA256SUMS.txt -UseBasicParsing).Content
 ```
 
 ## Walidacja przed zgłoszeniem
 
 ```powershell
-winget validate --manifest packaging\winget\1.0.1
+winget validate --manifest packaging\winget\1.0.2
 ```
 
 Test instalacji z lokalnych manifestów (wymaga włączonego trybu dewelopera
 i `winget settings --enable LocalManifestFiles`):
 
 ```powershell
-winget install --manifest packaging\winget\1.0.1
+winget install --manifest packaging\winget\1.0.2
 ```
 
 ## Dlaczego `portable`

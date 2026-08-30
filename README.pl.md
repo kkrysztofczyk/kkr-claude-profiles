@@ -125,6 +125,44 @@ Uruchomiony bez argumentów otwiera własne okno wyboru, dzięki czemu jeden skr
 pulpicie obsługuje wszystkie konta. Okno pokazuje profil domyślny, każdy profil znaleziony
 na dysku oraz pozycję tworzącą kolejny — nie ma pliku konfiguracyjnego do edycji.
 
+### Logowanie do drugiego konta
+
+> **Zaloguj się adresem e-mail i kodem jednorazowym. „Kontynuuj z Google" zadziała
+> tylko na koncie 1.**
+
+Windows rejestruje obsługę odnośników `claude://` raz, dla całego systemu, więc powrót
+z logowania trafia zawsze do pierwszego konta — niezależnie od tego, w którym oknie
+zaczniesz. Logowanie przez Google i każde inne prowadzone w przeglądarce nie może się
+więc w drugiej instancji dokończyć.
+
+Logowanie mailem tego problemu nie ma: Claude wysyła kod jednorazowy, wpisujesz go
+w tym samym oknie i nic nie wychodzi poza aplikację. Po zalogowaniu sesja zostaje
+w profilu — robisz to raz na konto.
+
+### Usuwanie konta utworzonego przez pomyłkę
+
+Dwukrotne kliknięcie **Nowe konto** zostawia pusty profil, który dalej pokazuje się
+w oknie wyboru. Nie ma przycisku kasowania — profil to zwykły folder, więc usuwa się go,
+kasując ten folder.
+
+1. **Najpierw zamknij okno Claude korzystające z tego profilu.** Dopóki działa, pliki są
+   zablokowane, a profil skasowany w połowie jest gorszy niż żaden.
+2. Kliknij **Pokaż pliki profili** w oknie wyboru albo użyj poleceń poniżej.
+3. Usuń katalog o nazwie konta, na przykład `Claude-konto4`.
+
+Haczyk: ten sam profil istnieje w **dwóch** miejscach, a skasowanie jednego zostawia
+konto na liście. To polecenie usuwa oba — podmień tylko nazwę:
+
+```powershell
+$name = 'Claude-konto4'
+Remove-Item "$env:APPDATA\$name" -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item "$env:LOCALAPPDATA\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\$name" -Recurse -Force -ErrorAction SilentlyContinue
+```
+
+Numeracja zawsze idzie od najwyższego istniejącego profilu, więc po skasowaniu
+`Claude-konto4` kolejne nowe konto znów dostanie ten numer. Usunięcie profilu wylogowuje
+to konto na tym komputerze i nic poza tym — rozmowy są po stronie serwera.
+
 ## Wymagania
 
 - Windows 10 lub 11
@@ -241,10 +279,9 @@ pasku zadań. Glif przedstawia dwa nachodzące okna — czyli to, co program fak
 
 **Linki `claude://` zawsze otwierają konto 1.** Protokół jest zarejestrowany w systemie na
 gołą aplikację, bez `--user-data-dir`. Wszystkie deep linki i callbacki OAuth trafiają
-więc do profilu domyślnego. Praktyczny skutek: logowanie przez „Continue with Google" nie
-zadziała w drugiej instancji — trzeba użyć maila i kodu jednorazowego, co odbywa się w
-całości w oknie aplikacji. To ograniczenie systemowe: dwa procesy nie mogą współdzielić
-jednej rejestracji protokołu.
+więc do profilu domyślnego — i dlatego kolejne konta wymagają
+[logowania mailem i kodem](#logowanie-do-drugiego-konta). To ograniczenie systemowe: dwa
+procesy nie mogą współdzielić jednej rejestracji protokołu.
 
 **Katalogi profili nie są tam, gdzie wskazuje `--user-data-dir`.** Claude działa w
 kontenerze MSIX, więc jego zapisy do `%APPDATA%` są przekierowywane do LocalCache pakietu.

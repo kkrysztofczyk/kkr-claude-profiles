@@ -73,6 +73,36 @@ void ShowError(PCWSTR heading, const std::wstring& detail) {
     }
 }
 
+// Pokazywane raz, zaraz po utworzeniu nowego profilu - czyli dokladnie wtedy, gdy na
+// ekranie pojawia sie okno logowania Claude. To najczestsza pulapka calego narzedzia:
+// uzytkownik odruchowo klika "Kontynuuj z Google", a to nie moze zadzialac.
+void ShowNewAccountHint() {
+    TASKDIALOGCONFIG config = {};
+    config.cbSize             = sizeof(config);
+    config.dwFlags            = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
+    config.dwCommonButtons    = TDCBF_OK_BUTTON;
+    config.pszWindowTitle     = kTitle;
+    config.pszMainIcon        = TD_INFORMATION_ICON;
+    config.pszMainInstruction = L"Zaloguj się adresem e-mail i kodem";
+    config.pszContent =
+        L"W nowym koncie wybierz logowanie adresem e-mail. Kod jednorazowy przyjdzie "
+        L"pocztą i wpiszesz go w tym samym oknie.\n\n"
+        L"Przycisk „Kontynuuj z Google” zadziała tylko na koncie 1. Windows rejestruje "
+        L"odnośniki claude:// raz dla całego systemu, więc powrót z logowania Google "
+        L"zawsze trafia do konta 1 — niezależnie od tego, w którym oknie zaczniesz.\n\n"
+        L"Konto utworzone przez pomyłkę usuniesz, kasując jego folder: zamknij to okno "
+        L"Claude, kliknij „Pokaż pliki profili” w oknie wyboru i usuń katalog o tej "
+        L"nazwie. Taki sam katalog bywa też w %APPDATA% — skasuj oba.";
+
+    if (FAILED(TaskDialogIndirect(&config, nullptr, nullptr, nullptr))) {
+        MessageBoxW(nullptr,
+                    L"Zaloguj się adresem e-mail i kodem.\n\n"
+                    L"„Kontynuuj z Google” działa tylko na koncie 1 — powrót z logowania "
+                    L"Google zawsze trafia do pierwszego konta.",
+                    kTitle, MB_ICONINFORMATION | MB_OK);
+    }
+}
+
 // Brak Claude Desktop to nie awaria programu, tylko niespelniony warunek wstepny -
 // najczestszy powod, dla ktorego nic sie nie dzieje. Dlatego osobne okno: ikona
 // informacyjna zamiast bledu, jedno zdanie zamiast diagnostyki i przycisk, ktory
@@ -352,8 +382,11 @@ std::vector<ChooserItem> BuildChooserItems(const std::vector<std::wstring>& prof
         items.push_back({title, L"Osobne logowanie, własne okno i ustawienia", false});
     }
 
+    // Sposob logowania jest tu podany wprost, bo to najczestsza pulapka: link
+    // claude:// jest zarejestrowany w systemie raz, wiec przekierowanie z Google
+    // zawsze wraca do konta 1 i logowanie przez Google w nowym profilu nie zadziala.
     items.push_back({L"Nowe konto",
-                     L"Otworzy puste okno logowania dla kolejnego konta",
+                     L"Logowanie tylko mailem i kodem, nie przez Google",
                      false});
     return items;
 }
@@ -734,7 +767,11 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             exitCode = LaunchWithProfile(profiles[static_cast<size_t>(choice) - 1]) ? 0 : 1;
         } else {
             // Ostatnia karta: nowe konto. Katalog utworzy sam Claude przy starcie.
-            exitCode = LaunchWithProfile(NextProfileName(profiles)) ? 0 : 1;
+            const bool started = LaunchWithProfile(NextProfileName(profiles));
+            if (started) {
+                ShowNewAccountHint();
+            }
+            exitCode = started ? 0 : 1;
         }
     } else {
         const bool ok = profile.empty() ? LaunchDefaultProfile() : LaunchWithProfile(profile);

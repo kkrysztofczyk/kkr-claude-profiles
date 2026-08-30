@@ -52,62 +52,88 @@ flagging it. Nothing about the warning is specific to this program — every uns
 executable downloaded from the internet gets it.
 
 If that is not good enough for you, do not click through it. Either [build the program
-yourself](#build) from source in one command, or read [Verify it
-yourself](#verify-it-yourself) first. Both are better answers than trusting a stranger's
+yourself](#build) from source in one command, or [check it for anything
+unwanted](#check-it-for-anything-unwanted) first. Both are better answers than trusting a stranger's
 binary, and neither takes long.
 
-## Verify it yourself
+## Check it for anything unwanted
 
-You do not have to take the binary on trust. Every release is built by GitHub Actions
-from the tagged commit — and GitHub cryptographically signs a statement saying exactly
-that. One command verifies it, if you have the [GitHub CLI](https://cli.github.com):
+Running a stranger's `.exe` deserves suspicion. You should not have to take my word for
+anything — and with an open-source tool this small, you do not have to.
+
+That is the part worth saying out loud: **the old excuse for not reading the code is
+gone.** Auditing software used to mean being a C++ programmer with an afternoon to spare.
+This program is about 1200 lines in three files — small enough that any AI assistant can
+read every line of it in under a minute and tell you, in plain language, exactly what it
+does. Not a summary of the README. The actual code.
+
+**Nothing here is hidden.** The full source is in this repository. Release binaries are
+compiled by GitHub Actions from the tagged commit, in public, with build logs anyone can
+read — no file is ever uploaded from my machine. Below are three ways to check that, from
+strongest to easiest.
+
+### 1. Prove the download came from this source
+
+GitHub signs a statement tying the exact file to the exact commit and workflow that
+produced it. With the [GitHub CLI](https://cli.github.com), one command checks it:
 
 ```
 gh attestation verify claude-profiles.exe --repo kkrysztofczyk/kkr-claude-profiles
 ```
 
-That ties the file to the commit and the workflow that produced it. A checksum only
-proves the file matches itself, but it is there too:
+If that passes, the binary you hold was built from the code you can read here. A checksum
+proves less — only that the file matches itself — but it is published too:
 
 ```powershell
 Get-FileHash claude-profiles.exe -Algorithm SHA256
 ```
 
-Compare the result with `SHA256SUMS.txt` attached to the same release.
+Compare with `SHA256SUMS.txt` attached to the same release.
 
-The program is about 1200 lines of C++ across three files, so reading it end to end is
-realistic.
+### 2. Have an AI audit the source for you
 
-**Or let an AI read it for you.** This works in any assistant — ChatGPT, Claude, Gemini,
-Copilot, whichever you already use. Copy the prompt below and paste it in:
+The program is about 1200 lines of C++ in three files, so an assistant can read all of it
+— not a summary, the whole thing. Works in ChatGPT, Claude, Gemini, Copilot, whichever
+you already use. Copy this in:
 
 ```
-I want to install this Windows program. Read its source and tell me honestly whether
-it is safe to run:
+Audit this Windows program for me before I install it. The source is public:
 
 https://github.com/kkrysztofczyk/kkr-claude-profiles
 
-Answer in plain language:
-1. What does it actually do when I double-click it?
-2. Does it send anything over the internet — telemetry, analytics, phoning home?
-3. Can it read my passwords, tokens, conversations or any files outside its own folder?
-4. What does it write to my disk and where? Can I remove it completely?
-5. Does the code match what the README claims, or is something undisclosed?
-6. What are the real risks, and would you install it on your own machine?
+Read the actual code in src/ — main.cpp, chooser.cpp, chooser.h — and the build and
+release workflows in .github/workflows/. Then answer in plain language:
 
-Be blunt. If something looks suspicious, say so. If you cannot open the link, tell me
-and I will paste the source files instead.
+1. What does it do when I double-click it? Walk me through it.
+2. Does it make ANY network connection — telemetry, analytics, update checks, anything?
+3. Can it read my passwords, tokens, cookies, conversations, or files outside its own
+   folder?
+4. What exactly does it write to disk, and where? Can I remove it completely?
+5. Does it need admin rights, install a service, add a startup entry, or touch the
+   registry?
+6. Does the code match what the README claims, or is anything undisclosed or misleading?
+7. Could the release workflow smuggle something into the binary that is not in the
+   source?
+8. What are the real risks, and would you install it on your own machine?
+
+Be blunt and specific — quote the code. If something looks suspicious, say so plainly.
+If you cannot open the link, tell me and I will paste the files instead.
 ```
 
-For the record, so you can check the answer you get against what this project claims: the
-program resolves where Claude Desktop is installed, starts it with a `--user-data-dir`
-switch, appends one line to its own log file, and does nothing else. It opens no network
-connections — it does not even link a networking library. It reads no credentials. It
-creates profile directories and never reads what Claude puts inside them.
+### 3. Check the answer against what this project claims
 
-If an assistant tells you something that contradicts this, trust the assistant and
-[open an issue](https://github.com/kkrysztofczyk/kkr-claude-profiles/issues) — either the
-code or this README is wrong, and both are worth fixing.
+So you can spot a contradiction: the program resolves where Claude Desktop is installed,
+starts it with a `--user-data-dir` switch, appends one line to its own log file, and does
+nothing else.
+
+It opens **no network connections** — it does not even link a networking library. It
+reads no credentials. It creates profile directories and never reads what Claude puts
+inside them. It needs no admin rights, installs no service, adds no startup entry, and
+writes nothing to the registry. Removing it is deleting the `.exe`.
+
+If an assistant tells you something that contradicts any of this, **trust the assistant**
+and [open an issue](https://github.com/kkrysztofczyk/kkr-claude-profiles/issues) — either
+the code or this README is wrong, and both are worth fixing.
 
 ## Usage
 

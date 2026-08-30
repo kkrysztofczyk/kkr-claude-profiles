@@ -54,22 +54,37 @@ zanim SmartScreen przestanie ją oznaczać. W tym ostrzeżeniu nie ma nic szczeg
 tego programu — dostaje je każdy niepodpisany plik wykonywalny pobrany z internetu.
 
 Jeśli Ci to nie wystarcza, nie klikaj przez to ostrzeżenie. Albo [zbuduj program
-samodzielnie](#budowanie) jednym poleceniem, albo najpierw przeczytaj [Sprawdź to
-sam](#sprawdź-to-sam). Oba wyjścia są lepsze niż zaufanie cudzej binarce i żadne nie
+samodzielnie](#budowanie) jednym poleceniem, albo najpierw [sprawdź, czy nie ma w niej
+niczego niepożądanego](#sprawdź-czy-nie-ma-w-niej-niczego-niepożądanego). Oba wyjścia są lepsze niż zaufanie cudzej binarce i żadne nie
 zajmuje dużo czasu.
 
-## Sprawdź to sam
+## Sprawdź, czy nie ma w niej niczego niepożądanego
 
-Nie musisz wierzyć binarce na słowo. Każde wydanie jest budowane przez GitHub Actions
-z otagowanego commita — a GitHub kryptograficznie podpisuje oświadczenie, że tak właśnie
-było. Jedno polecenie to sprawdza, jeśli masz [GitHub CLI](https://cli.github.com):
+Uruchamianie cudzego `.exe` zasługuje na nieufność. Nie powinieneś musieć wierzyć mi na
+słowo — i przy otwartym programie tej wielkości nie musisz.
+
+To warto powiedzieć wprost: **stara wymówka, że kodu i tak nie da się przeczytać, właśnie
+przestała obowiązywać.** Audyt oprogramowania oznaczał kiedyś bycie programistą C++ z
+wolnym popołudniem. Ten program to około 1200 linii w trzech plikach — na tyle mało, że
+dowolny asystent AI przeczyta każdą linijkę w niecałą minutę i powie Ci prostym językiem,
+co ten program robi. Nie streszczenie README. Rzeczywisty kod.
+
+**Nic tu nie jest ukryte.** Pełne źródła są w tym repozytorium. Binarki wydań kompiluje
+GitHub Actions z otagowanego commita, publicznie, z logami builda, które każdy może
+przeczytać — żaden plik nie jest wgrywany z mojego komputera. Poniżej trzy sposoby, żeby
+to sprawdzić, od najmocniejszego do najprostszego.
+
+### 1. Udowodnij, że pobrany plik pochodzi z tych źródeł
+
+GitHub podpisuje oświadczenie wiążące konkretny plik z konkretnym commitem i procesem
+budowania. Z [GitHub CLI](https://cli.github.com) sprawdza to jedno polecenie:
 
 ```
 gh attestation verify claude-profiles.exe --repo kkrysztofczyk/kkr-claude-profiles
 ```
 
-Wiąże to plik z konkretnym commitem i procesem budowania. Suma kontrolna dowodzi tylko
-tego, że plik zgadza się sam ze sobą, ale też jest:
+Jeśli przejdzie, binarka, którą masz, powstała z kodu, który możesz tu przeczytać. Suma
+kontrolna dowodzi mniej — tylko tego, że plik zgadza się sam ze sobą — ale też jest:
 
 ```powershell
 Get-FileHash claude-profiles.exe -Algorithm SHA256
@@ -77,37 +92,47 @@ Get-FileHash claude-profiles.exe -Algorithm SHA256
 
 Wynik porównaj z plikiem `SHA256SUMS.txt` dołączonym do tego samego wydania.
 
-Program to około 1200 linii C++ w trzech plikach, więc przeczytanie go w całości jest
-realne.
+### 2. Zleć audyt kodu sztucznej inteligencji
 
-**Albo niech przeczyta go za Ciebie AI.** Zadziała w dowolnym asystencie — ChatGPT,
-Claude, Gemini, Copilot, którykolwiek już masz. Skopiuj poniższy prompt i wklej:
+Zadziała w dowolnym asystencie — ChatGPT, Claude, Gemini, Copilot, którykolwiek już masz.
+Skopiuj to i wklej:
 
 ```
-Chcę zainstalować ten program na Windows. Przeczytaj jego kod źródłowy i powiedz mi
-uczciwie, czy można go bezpiecznie uruchomić:
+Zrób dla mnie audyt tego programu na Windows, zanim go zainstaluję. Kod jest publiczny:
 
 https://github.com/kkrysztofczyk/kkr-claude-profiles
 
-Odpowiedz prostym językiem:
-1. Co ten program faktycznie robi, gdy kliknę go dwa razy?
-2. Czy wysyła cokolwiek przez internet — telemetria, analityka, łączenie z serwerem?
-3. Czy może czytać moje hasła, tokeny, rozmowy albo pliki poza własnym katalogiem?
-4. Co zapisuje na dysku i gdzie? Czy da się go usunąć w całości?
-5. Czy kod zgadza się z tym, co obiecuje README, czy coś jest przemilczane?
-6. Jakie są realne ryzyka i czy zainstalowałbyś go na własnym komputerze?
+Przeczytaj rzeczywisty kod w src/ — main.cpp, chooser.cpp, chooser.h — oraz procesy
+budowania i wydania w .github/workflows/. Potem odpowiedz prostym językiem:
 
-Bądź bezpośredni. Jeśli coś wygląda podejrzanie, powiedz to wprost. Jeśli nie możesz
-otworzyć linku, napisz o tym, a wkleję Ci pliki źródłowe.
+1. Co ten program robi, gdy kliknę go dwa razy? Przeprowadź mnie przez to krok po kroku.
+2. Czy nawiązuje JAKIEKOLWIEK połączenia sieciowe — telemetria, analityka, sprawdzanie
+   aktualizacji, cokolwiek?
+3. Czy może czytać moje hasła, tokeny, ciasteczka, rozmowy albo pliki poza własnym
+   katalogiem?
+4. Co dokładnie zapisuje na dysku i gdzie? Czy da się go usunąć w całości?
+5. Czy wymaga uprawnień administratora, instaluje usługę, dodaje wpis autostartu albo
+   rusza rejestr?
+6. Czy kod zgadza się z tym, co obiecuje README, czy coś jest przemilczane lub mylące?
+7. Czy proces wydania mógłby przemycić do binarki coś, czego nie ma w źródłach?
+8. Jakie są realne ryzyka i czy zainstalowałbyś ten program na własnym komputerze?
+
+Bądź bezpośredni i konkretny — cytuj kod. Jeśli coś wygląda podejrzanie, powiedz to
+wprost. Jeśli nie możesz otworzyć linku, napisz o tym, a wkleję Ci pliki.
 ```
 
-Dla porządku, żebyś miał do czego porównać otrzymaną odpowiedź: program ustala, gdzie
-zainstalowany jest Claude Desktop, uruchamia go z przełącznikiem `--user-data-dir`,
-dopisuje jeden wiersz do własnego logu i nic poza tym. Nie otwiera żadnych połączeń
-sieciowych — nie linkuje nawet biblioteki sieciowej. Nie czyta żadnych poświadczeń.
-Tworzy katalogi profili i nigdy nie zagląda w to, co Claude w nich zapisuje.
+### 3. Porównaj odpowiedź z tym, co deklaruje ten projekt
 
-Jeśli asystent powie Ci coś, co temu przeczy, zaufaj asystentowi i
+Żebyś miał jak wyłapać sprzeczność: program ustala, gdzie zainstalowany jest Claude
+Desktop, uruchamia go z przełącznikiem `--user-data-dir`, dopisuje jeden wiersz do
+własnego logu i nic poza tym.
+
+Nie otwiera **żadnych połączeń sieciowych** — nie linkuje nawet biblioteki sieciowej. Nie
+czyta żadnych poświadczeń. Tworzy katalogi profili i nigdy nie zagląda w to, co Claude
+w nich zapisuje. Nie wymaga uprawnień administratora, nie instaluje usługi, nie dodaje
+wpisu autostartu i nie zapisuje niczego w rejestrze. Usunięcie go to skasowanie `.exe`.
+
+Jeśli asystent powie Ci coś, co temu przeczy, **zaufaj asystentowi** i
 [zgłoś to jako issue](https://github.com/kkrysztofczyk/kkr-claude-profiles/issues) — coś
 jest wtedy nie tak albo z kodem, albo z tym README, i jedno i drugie warto naprawić.
 

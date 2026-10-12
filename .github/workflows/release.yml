@@ -101,11 +101,11 @@ jobs:
             Be blunt. If something looks suspicious, say so.
             ```
 
-            The whole program is ~1200 lines of C++ in three files, so an assistant can
-            read all of it. For reference: it finds where Claude Desktop is installed,
-            starts it with a `--user-data-dir` switch, writes one line to its own log, and
-            does nothing else. No network code — it does not even link a networking
-            library.
+            The whole program is a few hundred lines of C++, so an assistant can read all
+            of it. For reference: it finds where Claude Desktop is installed, starts it
+            with a `--user-data-dir` switch, writes one line to its own log, and — if you
+            name an account — stores that name in a small text file next to the log.
+            Nothing else. No network code — it does not even link a networking library.
 
             ### Verify the download
 

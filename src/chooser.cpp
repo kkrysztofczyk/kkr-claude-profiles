@@ -10,6 +10,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include "chooser.h"
 
+#include "resource.h"
+
 #include <objidl.h>
 #include <shellapi.h>
 #include <windowsx.h>
@@ -109,9 +111,11 @@ bool SystemUsesDarkMode() {
 struct Card {
     RECT         bounds = {};
     RECT         badge  = {};  // pusty, gdy karta nie ma odznaki
+    RECT         renameButton = {};
     std::wstring title;
     std::wstring detail;
     bool         isDefault = false;
+    std::wstring profileKey;  // pusty = karty nie da sie nazwac
 };
 
 struct State {
@@ -127,6 +131,7 @@ struct State {
     HFONT             fontCardTitle = nullptr;
     HFONT             fontBody = nullptr;
     HFONT             fontBadge = nullptr;
+    HFONT             fontGlyph = nullptr;
     std::vector<Card> cards;
 
     // Przycisk otwierajacy katalog z danymi profili. Prostokat liczymy przy
@@ -134,21 +139,35 @@ struct State {
     std::wstring folderPath;
     RECT         folderButton = {};
     bool         folderHovered = false;
+
+    HINSTANCE     instance = nullptr;  // potrzebny do zaladowania szablonu okienka nazwy
+    RenameHandler onRename = nullptr;  // nullptr = nadawanie nazw wylaczone
+    int           renameHovered = -1;  // indeks karty, nad ktorej olowkiem jest mysz
+
+    // Karta z fokusem istnieje od pierwszej klatki, wiec pokazywanie przy niej olowka
+    // od razu sprawialo, ze na pierwszej karcie wisial on na stale, a na pozostalych
+    // nie - mylace. Pokazujemy go przy fokusie dopiero, gdy ktos naprawde siegnal
+    // po klawiature.
+    bool keyboardUsed = false;
 };
 
 constexpr wchar_t kBadgeText[]        = L"DOMYŚLNY";
 constexpr wchar_t kFolderButtonText[] = L"Pokaż pliki profili";
+// Olowek zamiast napisu: mniejszy cel to mniejsza szansa trafienia w niego przy
+// celowaniu w karte, a sam symbol jest powszechnie rozumiany jako "zmien nazwe".
+// Rysujemy go krojem Segoe UI Symbol, bo w samym Segoe UI tego znaku moze zabraknac.
+constexpr wchar_t kRenameGlyph[] = L"✎";
 
 int Scale(int value, UINT dpi) {
     return MulDiv(value, static_cast<int>(dpi), 96);
 }
 
-HFONT MakeFont(int pointSize, int weight, UINT dpi) {
+HFONT MakeFont(int pointSize, int weight, UINT dpi, PCWSTR face = L"Segoe UI") {
     LOGFONTW font = {};
     font.lfHeight  = -MulDiv(pointSize, static_cast<int>(dpi), 72);
     font.lfWeight  = weight;
     font.lfQuality = CLEARTYPE_QUALITY;
-    wcscpy_s(font.lfFaceName, L"Segoe UI");
+    wcscpy_s(font.lfFaceName, face);
     return CreateFontIndirectW(&font);
 }
 
@@ -157,7 +176,9 @@ void ReleaseFonts(State* state) {
     if (state->fontCardTitle) DeleteObject(state->fontCardTitle);
     if (state->fontBody) DeleteObject(state->fontBody);
     if (state->fontBadge) DeleteObject(state->fontBadge);
+    if (state->fontGlyph) DeleteObject(state->fontGlyph);
     state->fontTitle = state->fontCardTitle = state->fontBody = state->fontBadge = nullptr;
+    state->fontGlyph = nullptr;
 }
 
 void RebuildForDpi(State* state) {
@@ -166,6 +187,7 @@ void RebuildForDpi(State* state) {
     state->fontCardTitle = MakeFont(11, FW_SEMIBOLD, state->dpi);
     state->fontBody      = MakeFont(9, FW_NORMAL, state->dpi);
     state->fontBadge     = MakeFont(7, FW_SEMIBOLD, state->dpi);
+    state->fontGlyph     = MakeFont(11, FW_NORMAL, state->dpi, L"Segoe UI Symbol");
 
     const int left   = Scale(kMargin, state->dpi);
     const int right  = Scale(kWidth - kMargin, state->dpi);
@@ -181,6 +203,27 @@ void RebuildForDpi(State* state) {
 int CardAtPoint(const State* state, POINT point) {
     for (size_t i = 0; i < state->cards.size(); ++i) {
         if (PtInRect(&state->cards[i].bounds, point)) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+// Przycisk zmiany nazwy pokazuje sie tylko na karcie wskazanej mysza albo fokusem,
+// wiec i trafic w niego mozna tylko wtedy - inaczej klikniecie w niewidoczny
+// element otwieraloby okienko zamiast uruchomic konto.
+bool RenameButtonVisible(const State* state, size_t index) {
+    const Card& card = state->cards[index];
+    if (card.profileKey.empty() || state->onRename == nullptr || IsRectEmpty(&card.renameButton)) {
+        return false;
+    }
+    const int i = static_cast<int>(index);
+    return state->hovered == i || (state->keyboardUsed && state->focused == i);
+}
+
+int RenameButtonAtPoint(const State* state, POINT point) {
+    for (size_t i = 0; i < state->cards.size(); ++i) {
+        if (RenameButtonVisible(state, i) && PtInRect(&state->cards[i].renameButton, point)) {
             return static_cast<int>(i);
         }
     }
@@ -241,6 +284,22 @@ void LayoutBadges(HDC dc, State* state) {
         card.badge = {left, top, left + badge.cx + padding * 2, top + badge.cy + Scale(3, state->dpi)};
     }
 
+    // Przycisk "Zmień nazwę" przy prawej krawedzi karty. Liczymy go dla kazdej karty,
+    // ktora da sie nazwac; o tym, czy jest widoczny, decyduje RenameButtonVisible().
+    for (Card& card : state->cards) {
+        card.renameButton = {};
+        if (card.profileKey.empty() || state->onRename == nullptr) {
+            continue;
+        }
+        // Rog, a nie srodek karty: uzytkownik celuje w tytul i opis po lewej, wiec
+        // przypadkowe trafienie w olowek jest tam najmniej prawdopodobne.
+        const int size  = Scale(26, state->dpi);
+        const int right = card.bounds.right - Scale(10, state->dpi);
+        const int top   = card.bounds.top + Scale(8, state->dpi);
+
+        card.renameButton = {right - size, top, right, top + size};
+    }
+
     // Przycisk "Pokaz pliki profili" - dosuniety do prawej krawedzi stopki.
     state->folderButton = {};
     if (!state->folderPath.empty()) {
@@ -289,6 +348,13 @@ void Paint(HWND window, State* state) {
                 FillRoundedRect(&graphics, card.badge, Scale(kBadgeRadius, state->dpi),
                                 state->palette.badge, nullptr);
             }
+
+            if (RenameButtonVisible(state, i)) {
+                const bool over = (state->renameHovered == static_cast<int>(i));
+                FillRoundedRect(&graphics, card.renameButton, Scale(kBadgeRadius, state->dpi),
+                                over ? state->palette.card : state->palette.cardHover,
+                                &state->palette.border);
+            }
         }
 
         // Przycisk stopki. Bez wypelnienia dopoki nie ma na nim myszy - to akcja
@@ -318,12 +384,19 @@ void Paint(HWND window, State* state) {
     DrawLabel(dc, L"Wybierz konto do uruchomienia", subtitleRect, state->fontBody,
               state->palette.textSecondary, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
 
-    for (const Card& card : state->cards) {
+    for (size_t i = 0; i < state->cards.size(); ++i) {
+        const Card& card = state->cards[i];
+
         RECT cardTitle = card.bounds;
         cardTitle.left += Scale(16, state->dpi);
         cardTitle.top  += Scale(11, state->dpi);
+        // Olowek siedzi w gornym rogu, wiec to tytul - a nie opis - trzeba przed nim
+        // zatrzymac. Miejsce rezerwujemy zawsze, zeby tekst nie skakal przy najechaniu.
+        if (!IsRectEmpty(&card.renameButton)) {
+            cardTitle.right = card.renameButton.left - Scale(8, state->dpi);
+        }
         DrawLabel(dc, card.title.c_str(), cardTitle, state->fontCardTitle, state->palette.text,
-                  DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+                  DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 
         if (card.isDefault) {
             DrawLabel(dc, kBadgeText, card.badge, state->fontBadge, state->palette.badgeText,
@@ -336,6 +409,13 @@ void Paint(HWND window, State* state) {
         cardDetail.top   += Scale(33, state->dpi);
         DrawLabel(dc, card.detail.c_str(), cardDetail, state->fontBody, state->palette.textSecondary,
                   DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+
+        if (RenameButtonVisible(state, i)) {
+            DrawLabel(dc, kRenameGlyph, card.renameButton, state->fontGlyph,
+                      state->renameHovered == static_cast<int>(i) ? state->palette.text
+                                                                  : state->palette.textSecondary,
+                      DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        }
     }
 
     // Tekst stopki konczy sie przed przyciskiem, zeby sie z nim nie zachodzily.
@@ -403,6 +483,95 @@ void MoveFocus(HWND window, State* state, int delta) {
     InvalidateRect(window, nullptr, FALSE);
 }
 
+// --- nadawanie nazw kontom -------------------------------------------------
+
+struct RenamePrompt {
+    std::wstring cardName;  // nazwa pokazywana w pytaniu, np. "Konto 2"
+    std::wstring value;     // wejscie: biezaca nazwa, wyjscie: wpisana przez uzytkownika
+};
+
+INT_PTR CALLBACK RenameDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM lParam) {
+    switch (message) {
+        case WM_INITDIALOG: {
+            auto* prompt = reinterpret_cast<RenamePrompt*>(lParam);
+            SetWindowLongPtrW(dialog, DWLP_USER, reinterpret_cast<LONG_PTR>(prompt));
+
+            SetDlgItemTextW(dialog, IDC_PROMPT, (L"Jak nazwać „" + prompt->cardName + L"”?").c_str());
+            SetDlgItemTextW(dialog, IDC_NAME, prompt->value.c_str());
+
+            HWND edit = GetDlgItem(dialog, IDC_NAME);
+            SendMessageW(edit, EM_LIMITTEXT, static_cast<WPARAM>(kMaxLabelLength), 0);
+            SendMessageW(edit, EM_SETSEL, 0, -1);
+            SetFocus(edit);
+            return FALSE;  // fokus ustawilismy sami, wiec Windows nie ma go przestawiac
+        }
+
+        case WM_COMMAND:
+            switch (LOWORD(wParam)) {
+                case IDOK: {
+                    auto* prompt = reinterpret_cast<RenamePrompt*>(GetWindowLongPtrW(dialog, DWLP_USER));
+                    if (prompt != nullptr) {
+                        wchar_t buffer[kMaxLabelLength + 1] = {};
+                        GetDlgItemTextW(dialog, IDC_NAME, buffer, ARRAYSIZE(buffer));
+                        prompt->value = buffer;
+                    }
+                    EndDialog(dialog, IDOK);
+                    return TRUE;
+                }
+                case IDCANCEL:
+                    EndDialog(dialog, IDCANCEL);
+                    return TRUE;
+                default:
+                    break;
+            }
+            break;
+
+        default:
+            break;
+    }
+    return FALSE;
+}
+
+// Pyta o nazwe dla karty i zapisuje ja przez handler z main.cpp.
+void RenameCard(HWND window, State* state, int index) {
+    if (state->onRename == nullptr || index < 0 ||
+        static_cast<size_t>(index) >= state->cards.size()) {
+        return;
+    }
+    Card& card = state->cards[static_cast<size_t>(index)];
+    if (card.profileKey.empty()) {
+        return;  // "Nowe konto" - profil jeszcze nie istnieje, nie ma czego nazywac
+    }
+
+    RenamePrompt prompt;
+    prompt.cardName = card.title;
+    prompt.value    = card.title;
+
+    const INT_PTR answer = DialogBoxParamW(state->instance, MAKEINTRESOURCEW(IDD_RENAME), window,
+                                           RenameDialogProc, reinterpret_cast<LPARAM>(&prompt));
+    if (answer != IDOK) {
+        return;
+    }
+
+    std::wstring title;
+    std::wstring detail;
+    if (!state->onRename(card.profileKey, prompt.value, &title, &detail)) {
+        WriteLog(L"chooser: nie udalo sie zapisac nazwy profilu " + card.profileKey);
+        MessageBoxW(window,
+                    L"Nie udało się zapisać nazwy.\n\n"
+                    L"Nazwy kont są trzymane w pliku\n"
+                    L"%LOCALAPPDATA%\\KKr\\ClaudeProfiles\\profile-names.txt\n"
+                    L"— sprawdź, czy nie jest otwarty w innym programie.",
+                    kWindowTitle, MB_ICONWARNING | MB_OK);
+        return;
+    }
+
+    WriteLog(L"chooser: profil " + card.profileKey + L" nazwany „" + prompt.value + L"”");
+    card.title  = title;
+    card.detail = detail;
+    InvalidateRect(window, nullptr, FALSE);
+}
+
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     State* state = reinterpret_cast<State*>(GetWindowLongPtrW(window, GWLP_USERDATA));
 
@@ -439,9 +608,12 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             const POINT point = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
             const int hovered = CardAtPoint(state, point);
             const bool overFolder = PointOverFolderButton(state, point);
-            if (hovered != state->hovered || overFolder != state->folderHovered) {
+            const int overRename = RenameButtonAtPoint(state, point);
+            if (hovered != state->hovered || overFolder != state->folderHovered ||
+                overRename != state->renameHovered) {
                 state->hovered = hovered;
                 state->folderHovered = overFolder;
+                state->renameHovered = overRename;
                 InvalidateRect(window, nullptr, FALSE);
             }
             return 0;
@@ -449,9 +621,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 
         case WM_MOUSELEAVE:
             state->tracking = false;
-            if (state->hovered != -1 || state->folderHovered) {
+            if (state->hovered != -1 || state->folderHovered || state->renameHovered != -1) {
                 state->hovered = -1;
                 state->folderHovered = false;
+                state->renameHovered = -1;
                 InvalidateRect(window, nullptr, FALSE);
             }
             return 0;
@@ -462,6 +635,13 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 OpenProfilesFolder(state);
                 return 0;  // okno zostaje otwarte - to akcja poboczna, nie wybor konta
             }
+            // Przycisk zmiany nazwy lezy wewnatrz karty, wiec musi byc sprawdzony
+            // pierwszy - inaczej klikniecie w niego uruchomiloby konto.
+            const int renaming = RenameButtonAtPoint(state, point);
+            if (renaming >= 0) {
+                RenameCard(window, state, renaming);
+                return 0;
+            }
             const int index = CardAtPoint(state, point);
             if (index >= 0) {
                 Commit(window, state, index);
@@ -469,10 +649,26 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             return 0;
         }
 
+        case WM_RBUTTONUP: {
+            // Prawy przycisk nadaje nazwe. Lewy zostaje przy uruchamianiu konta -
+            // najczestsza czynnosc nie moze wymagac trafienia w maly element.
+            const POINT point = {GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            RenameCard(window, state, CardAtPoint(state, point));
+            return 0;
+        }
+
         case WM_KEYDOWN:
+            // Od tej chwili obramowanie fokusu i olowek przy karcie z fokusem maja
+            // sens - ktos steruje klawiatura.
+            state->keyboardUsed = true;
             switch (wParam) {
                 case VK_ESCAPE:
                     DestroyWindow(window);
+                    return 0;
+                case VK_F2:
+                    // F2 to systemowy skrot zmiany nazwy - dziala na karcie z fokusem,
+                    // wiec nadawanie nazw jest osiagalne bez myszy.
+                    RenameCard(window, state, state->focused);
                     return 0;
                 case VK_RETURN:
                 case VK_SPACE:
@@ -550,7 +746,7 @@ void ReportStartupFailure(PCWSTR step, DWORD code) {
 }  // namespace
 
 int ShowChooser(HINSTANCE instance, const std::vector<ChooserItem>& items,
-                const std::wstring& profilesFolder) {
+                const std::wstring& profilesFolder, RenameHandler onRename) {
     if (items.empty()) {
         return kNoChoice;
     }
@@ -570,13 +766,16 @@ int ShowChooser(HINSTANCE instance, const std::vector<ChooserItem>& items,
     state.icon = LoadIconW(instance, MAKEINTRESOURCEW(1));
     state.height = ContentHeight(items.size());
     state.folderPath = profilesFolder;
+    state.instance = instance;
+    state.onRename = onRename;
 
     state.cards.reserve(items.size());
     for (const ChooserItem& item : items) {
         Card card;
-        card.title     = item.title;
-        card.detail    = item.detail;
-        card.isDefault = item.isDefault;
+        card.title      = item.title;
+        card.detail     = item.detail;
+        card.isDefault  = item.isDefault;
+        card.profileKey = item.profileKey;
         state.cards.push_back(card);
     }
 

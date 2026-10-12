@@ -125,7 +125,8 @@ wprost. Jeśli nie możesz otworzyć linku, napisz o tym, a wkleję Ci pliki.
 
 Żebyś miał jak wyłapać sprzeczność: program ustala, gdzie zainstalowany jest Claude
 Desktop, uruchamia go z przełącznikiem `--user-data-dir`, dopisuje jeden wiersz do
-własnego logu i nic poza tym.
+własnego logu i — jeśli nadasz kontu nazwę — zapisuje ją w małym pliku tekstowym obok
+logu. Nic poza tym.
 
 Nie otwiera **żadnych połączeń sieciowych** — nie linkuje nawet biblioteki sieciowej. Nie
 czyta żadnych poświadczeń. Tworzy katalogi profili i nigdy nie zagląda w to, co Claude
@@ -139,16 +140,32 @@ jest wtedy nie tak albo z kodem, albo z tym README, i jedno i drugie warto napra
 ## Użycie
 
 ```
-claude-profiles.exe              okno wyboru konta
-claude-profiles.exe 1            konto 1 - profil domyślny
-claude-profiles.exe 2            konto 2 - profil Claude-konto2
-claude-profiles.exe 3            konto 3 - profil Claude-konto3
-claude-profiles.exe --profile X  dowolny profil o nazwie X
+claude-profiles.exe                  okno wyboru konta
+claude-profiles.exe 1                konto 1 - profil domyślny
+claude-profiles.exe 2                konto 2 - profil Claude-konto2
+claude-profiles.exe 3                konto 3 - profil Claude-konto3
+claude-profiles.exe --profile X      dowolny profil o nazwie X
+claude-profiles.exe --name 2 "Praca" nadaje kontu 2 nazwę (pusta ją usuwa)
 ```
 
 Uruchomiony bez argumentów otwiera własne okno wyboru, dzięki czemu jeden skrót na
 pulpicie obsługuje wszystkie konta. Okno pokazuje profil domyślny, każdy profil znaleziony
 na dysku oraz pozycję tworzącą kolejny — nie ma pliku konfiguracyjnego do edycji.
+
+### Nazwy kont
+
+„Konto 2" nic nie mówi o tym, czyje to konto. Najedź myszą na kartę i kliknij ołówek
+w jej rogu, żeby nadać nazwę — „Praca", „Prywatne", nazwa klienta. Klawiaturą też się da:
+przejdź na kartę i naciśnij **F2**. Prawy przycisk myszy robi to samo.
+
+Nazwa jest **wyłącznie etykietą**. Katalog profilu zostaje `Claude-kontoN`, więc nic nie
+przenosi się na dysku i działająca instancja Claude nie jest ruszana. Numer konta też nie
+znika — przenosi się do drugiego wiersza karty, bo to nim wskazuje się konto w wierszu
+poleceń.
+
+Nazwy leżą w `%LOCALAPPDATA%\KKr\ClaudeProfiles\profile-names.txt`, po jednym
+`klucz=nazwa` w wierszu. Skasowanie pliku przywraca wszystkim kartom „Konto N".
+Wyczyszczenie pola w okienku robi to samo dla jednej karty.
 
 ### Logowanie do drugiego konta
 

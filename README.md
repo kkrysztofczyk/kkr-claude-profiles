@@ -123,8 +123,9 @@ If you cannot open the link, tell me and I will paste the files instead.
 ### 3. Check the answer against what this project claims
 
 So you can spot a contradiction: the program resolves where Claude Desktop is installed,
-starts it with a `--user-data-dir` switch, appends one line to its own log file, and does
-nothing else.
+starts it with a `--user-data-dir` switch, appends one line to its own log file, and —
+if you name an account — stores that name in a small text file next to the log. Nothing
+else.
 
 It opens **no network connections** — it does not even link a networking library. It
 reads no credentials. It creates profile directories and never reads what Claude puts
@@ -138,16 +139,32 @@ the code or this README is wrong, and both are worth fixing.
 ## Usage
 
 ```
-claude-profiles.exe              account picker
-claude-profiles.exe 1            account 1 - the default profile
-claude-profiles.exe 2            account 2 - profile Claude-konto2
-claude-profiles.exe 3            account 3 - profile Claude-konto3
-claude-profiles.exe --profile X  any profile directory named X
+claude-profiles.exe                  account picker
+claude-profiles.exe 1                account 1 - the default profile
+claude-profiles.exe 2                account 2 - profile Claude-konto2
+claude-profiles.exe 3                account 3 - profile Claude-konto3
+claude-profiles.exe --profile X      any profile directory named X
+claude-profiles.exe --name 2 "Work"  give account 2 a name (empty name clears it)
 ```
 
 Started with no arguments it opens its own picker window, so a single desktop shortcut
 handles every account. The picker lists the default profile, every profile it finds on
 disk, and an entry that creates the next one — there is no configuration file to edit.
+
+### Naming accounts
+
+"Account 2" says nothing about whose account it is. Hover a card in the picker and click
+the pencil in its corner to give it a name — "Work", "Personal", a client's name. Keyboard
+works too: move to a card and press **F2**. Right-clicking a card does the same.
+
+Names are **labels only**. The profile directory stays `Claude-kontoN`, so nothing moves
+on disk and a running Claude instance is unaffected. The account number does not disappear
+either — it moves to the second line of the card, because that is what you pass on the
+command line.
+
+Names live in `%LOCALAPPDATA%\KKr\ClaudeProfiles\profile-names.txt`, one `key=name` per
+line. Delete the file and every card goes back to "Account N". Clearing a name in the
+dialog does the same for that one card.
 
 ### Signing in to a second account
 

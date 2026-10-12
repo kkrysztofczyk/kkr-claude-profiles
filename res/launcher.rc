@@ -1,15 +1,32 @@
 #include <windows.h>
+#include "../src/resource.h"
 
 // Ikona aplikacji - pierwszy zasob ICON jest tym, ktory Explorer pokazuje na pliku .exe.
 // Generowana przez tools\make-icon.ps1; nie edytowac recznie.
-1 ICON "launcher.ico"
+IDI_APP ICON "launcher.ico"
 
 // Manifest: swiadomosc DPI i brak podnoszenia uprawnien.
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "app.manifest"
 
+// Okienko nadawania nazwy kontu. Jedyny element interfejsu, ktorego NIE rysujemy
+// sami - wpisywanie tekstu to interakcja systemowa, a wlasne pole edycji oznaczaloby
+// odtwarzanie zaznaczania, schowka, IME i czytnikow ekranu. Ta sama zasada, dla ktorej
+// bledy ida przez TaskDialog, a ekran wyboru konta jest rysowany recznie.
+IDD_RENAME DIALOGEX 0, 0, 244, 92
+STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Nazwa konta"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    LTEXT           "", IDC_PROMPT, 12, 10, 220, 10
+    EDITTEXT        IDC_NAME, 12, 24, 220, 14, ES_AUTOHSCROLL
+    LTEXT           "Puste pole przywraca nazwę domyślną.", IDC_HINT, 12, 44, 220, 10
+    DEFPUSHBUTTON   "Zapisz", IDOK, 128, 66, 52, 16
+    PUSHBUTTON      "Anuluj", IDCANCEL, 184, 66, 52, 16
+END
+
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION     1, 0, 2, 0
-PRODUCTVERSION  1, 0, 2, 0
+FILEVERSION     1, 0, 3, 0
+PRODUCTVERSION  1, 0, 3, 0
 FILEOS          VOS_NT_WINDOWS32
 FILETYPE        VFT_APP
 BEGIN
@@ -19,11 +36,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName",     "KKr"
             VALUE "FileDescription", "Uruchamia Claude Desktop na wielu profilach"
-            VALUE "FileVersion",     "1.0.2.0"
+            VALUE "FileVersion",     "1.0.3.0"
             VALUE "InternalName",    "claude-profiles"
             VALUE "OriginalFilename","claude-profiles.exe"
             VALUE "ProductName",     "Profiles for Claude Desktop"
-            VALUE "ProductVersion",  "1.0.2.0"
+            VALUE "ProductVersion",  "1.0.3.0"
         END
     END
     BLOCK "VarFileInfo"

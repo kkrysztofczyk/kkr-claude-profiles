@@ -10,6 +10,7 @@
 //   claude-profiles.exe 1          -> konto 1 (profil domyslny, aktywacja pakietu)
 //   claude-profiles.exe N          -> konto N (profil Claude-kontoN)
 //   claude-profiles.exe --profile X-> dowolny profil o nazwie X
+//   claude-profiles.exe --name N "Praca" -> nadaje kontu N nazwe (pusta ja usuwa)
 //
 // Liczba kont nie jest zapisana na sztywno: launcher wykrywa istniejace profile
 // i dokłada karte tworzaca kolejny. Uwaga - katalogi profili powstaja pod sciezka
@@ -298,6 +299,203 @@ bool ProfileDirExists(const std::wstring& profileDir, const std::wstring& profil
     return GetFileAttributesW((roaming + L"\\" + profileName).c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
+// --- nazwy kont ------------------------------------------------------------
+//
+// Nazwa konta jest WYLACZNIE etykieta. Katalog profilu zostaje Claude-kontoN, bo
+// jego przemianowanie wymagaloby przeniesienia danych w dwoch lokalizacjach naraz
+// (rzeczywistej i zwirtualizowanej), zepsuloby dzialajaca instancje Claude i grozilo
+// utrata zalogowanej sesji. Etykieta jest odwracalna i nie dotyka danych Claude.
+//
+// Format: jeden wiersz "klucz=nazwa" w UTF-8. Prosty na tyle, zeby dalo sie go
+// poprawic w Notatniku, gdyby program kiedys przestal dzialac.
+
+constexpr wchar_t kProfileNamesFile[] = L"profile-names.txt";
+
+// Profil domyslny nie ma wlasnego katalogu, wiec potrzebuje klucza, ktory nigdy nie
+// zderzy sie z nazwa katalogu - te zawsze zaczynaja sie od "Claude-konto".
+constexpr wchar_t kDefaultProfileKey[] = L"default";
+
+struct ProfileLabel {
+    std::wstring key;
+    std::wstring label;
+};
+
+// Katalog wlasnych danych programu: log i nazwy kont. Tworzy go, jesli nie istnieje.
+std::wstring AppDataDir() {
+    const std::wstring localAppData = KnownFolder(FOLDERID_LocalAppData);
+    if (localAppData.empty()) {
+        return L"";
+    }
+    const std::wstring kkrDir = localAppData + L"\\KKr";
+    const std::wstring dir    = kkrDir + L"\\ClaudeProfiles";
+    CreateDirectoryW(kkrDir.c_str(), nullptr);
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return dir;
+}
+
+std::wstring ReadTextFileUtf8(const std::wstring& path) {
+    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        return L"";
+    }
+
+    LARGE_INTEGER size = {};
+    // Gorny limit chroni przed wczytaniem czegos, co nie jest naszym plikiem -
+    // lista nazw kont nigdy nie urosnie nawet do kilku kilobajtow.
+    if (!GetFileSizeEx(file, &size) || size.QuadPart <= 0 || size.QuadPart > 256 * 1024) {
+        CloseHandle(file);
+        return L"";
+    }
+
+    std::string bytes(static_cast<size_t>(size.QuadPart), '\0');
+    DWORD read = 0;
+    const BOOL ok = ReadFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr);
+    CloseHandle(file);
+    if (!ok) {
+        return L"";
+    }
+    bytes.resize(read);
+
+    // Notatnik potrafi dopisac BOM; bez tego pierwszy klucz mialby go w nazwie.
+    if (bytes.size() >= 3 && static_cast<unsigned char>(bytes[0]) == 0xEF &&
+        static_cast<unsigned char>(bytes[1]) == 0xBB && static_cast<unsigned char>(bytes[2]) == 0xBF) {
+        bytes.erase(0, 3);
+    }
+    if (bytes.empty()) {
+        return L"";
+    }
+
+    const int wide = MultiByteToWideChar(CP_UTF8, 0, bytes.data(), static_cast<int>(bytes.size()),
+                                         nullptr, 0);
+    if (wide <= 0) {
+        return L"";
+    }
+    std::wstring text(static_cast<size_t>(wide), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, bytes.data(), static_cast<int>(bytes.size()), text.data(), wide);
+    return text;
+}
+
+bool WriteTextFileUtf8(const std::wstring& path, const std::wstring& text) {
+    const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr,
+                                    CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+
+    bool ok = true;
+    if (!text.empty()) {
+        const int utf8Length = WideCharToMultiByte(CP_UTF8, 0, text.c_str(),
+                                                   static_cast<int>(text.size()), nullptr, 0,
+                                                   nullptr, nullptr);
+        std::string utf8(static_cast<size_t>(utf8Length), '\0');
+        WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), utf8.data(),
+                            utf8Length, nullptr, nullptr);
+        DWORD written = 0;
+        ok = WriteFile(file, utf8.data(), static_cast<DWORD>(utf8.size()), &written, nullptr) != FALSE;
+    }
+    CloseHandle(file);
+    return ok;
+}
+
+// Nazwa trafia do pliku "klucz=nazwa", wiec znak rownosci i konce wierszy
+// rozbilyby format. Usuwamy je zamiast odrzucac cala nazwe - uzytkownik nie ma
+// powodu domyslac sie, jak plik jest zbudowany.
+std::wstring SanitizeLabel(std::wstring label) {
+    label.erase(std::remove_if(label.begin(), label.end(),
+                               [](wchar_t c) {
+                                   return c == L'=' || c == L'\r' || c == L'\n' || c == L'\t';
+                               }),
+                label.end());
+
+    const size_t first = label.find_first_not_of(L' ');
+    if (first == std::wstring::npos) {
+        return L"";
+    }
+    label = label.substr(first, label.find_last_not_of(L' ') - first + 1);
+
+    if (label.size() > static_cast<size_t>(kMaxLabelLength)) {
+        label.resize(static_cast<size_t>(kMaxLabelLength));
+    }
+    return label;
+}
+
+std::vector<ProfileLabel> LoadProfileLabels() {
+    std::vector<ProfileLabel> labels;
+    const std::wstring dir = AppDataDir();
+    if (dir.empty()) {
+        return labels;
+    }
+
+    const std::wstring text = ReadTextFileUtf8(dir + L"\\" + kProfileNamesFile);
+    size_t start = 0;
+    while (start <= text.size()) {
+        size_t end = text.find(L'\n', start);
+        if (end == std::wstring::npos) {
+            end = text.size();
+        }
+        std::wstring line = text.substr(start, end - start);
+        start = end + 1;
+
+        if (!line.empty() && line.back() == L'\r') {
+            line.pop_back();
+        }
+        if (line.empty() || line[0] == L'#') {
+            continue;
+        }
+        const size_t separator = line.find(L'=');
+        if (separator == std::wstring::npos || separator == 0) {
+            continue;
+        }
+        const std::wstring label = SanitizeLabel(line.substr(separator + 1));
+        if (!label.empty()) {
+            labels.push_back({line.substr(0, separator), label});
+        }
+    }
+    return labels;
+}
+
+std::wstring LabelFor(const std::vector<ProfileLabel>& labels, const std::wstring& key) {
+    for (const ProfileLabel& entry : labels) {
+        if (entry.key == key) {
+            return entry.label;
+        }
+    }
+    return L"";
+}
+
+// Pusta nazwa usuwa wpis, czyli przywraca nazwe domyslna.
+bool StoreProfileLabel(const std::wstring& key, const std::wstring& rawLabel) {
+    const std::wstring dir = AppDataDir();
+    if (dir.empty() || key.empty()) {
+        return false;
+    }
+
+    const std::wstring label = SanitizeLabel(rawLabel);
+    std::vector<ProfileLabel> labels = LoadProfileLabels();
+
+    auto existing = std::find_if(labels.begin(), labels.end(),
+                                 [&key](const ProfileLabel& entry) { return entry.key == key; });
+    if (label.empty()) {
+        if (existing != labels.end()) {
+            labels.erase(existing);
+        }
+    } else if (existing != labels.end()) {
+        existing->label = label;
+    } else {
+        labels.push_back({key, label});
+    }
+
+    std::wstring text =
+        L"# Nazwy kont dla Profiles for Claude Desktop.\r\n"
+        L"# Format: klucz=nazwa. Klucz to nazwa katalogu profilu albo \"default\"\r\n"
+        L"# dla konta domyslnego. Plik mozna bezpiecznie usunac - wrocą nazwy \"Konto N\".\r\n";
+    for (const ProfileLabel& entry : labels) {
+        text += entry.key + L"=" + entry.label + L"\r\n";
+    }
+    return WriteTextFileUtf8(dir + L"\\" + kProfileNamesFile, text);
+}
+
 // --- wykrywanie profili ----------------------------------------------------
 
 // Numer z nazwy katalogu profilu; 0, gdy nazwa nie konczy sie sama cyframi.
@@ -364,30 +562,73 @@ bool IsPositiveNumber(const std::wstring& text) {
            std::all_of(text.begin(), text.end(), [](wchar_t c) { return c >= L'0' && c <= L'9'; });
 }
 
+// Nazwa zastepcza karty, gdy uzytkownik nie nadal wlasnej.
+std::wstring DefaultCardTitle(const std::wstring& key) {
+    const int number = (key == kDefaultProfileKey) ? 1 : ProfileNumber(key);
+    return number > 0 ? L"Konto " + std::to_wstring(number) : key;
+}
+
+// Jedyne miejsce, w ktorym powstaja teksty karty. Uzywane i przy budowaniu listy,
+// i po zmianie nazwy w oknie - dzieki temu obie drogi daja ten sam wynik, a regula
+// nie jest powielona w chooser.cpp.
+void FormatCard(const std::wstring& key, const std::wstring& label,
+                std::wstring* title, std::wstring* detail) {
+    const std::wstring fallback = DefaultCardTitle(key);
+    *title = label.empty() ? fallback : label;
+
+    *detail = (key == kDefaultProfileKey)
+                  ? L"To samo, które otwiera się z menu Start i z paska zadań"
+                  : L"Osobne logowanie, własne okno i ustawienia";
+
+    // Wlasna nazwa wypiera numer z tytulu, a numer jest potrzebny - to nim uruchamia
+    // sie konto z wiersza polecen. Dopisujemy go wiec na poczatek opisu.
+    if (!label.empty()) {
+        *detail = fallback + L" · " + *detail;
+    }
+}
+
+// Handler przekazywany do okna wyboru: zapisuje nazwe i oddaje nowe teksty karty.
+bool ApplyProfileLabel(const std::wstring& key, const std::wstring& label,
+                       std::wstring* title, std::wstring* detail) {
+    if (!StoreProfileLabel(key, label)) {
+        return false;
+    }
+    FormatCard(key, SanitizeLabel(label), title, detail);
+    return true;
+}
+
 // Karty ekranu wyboru: profil domyslny, potem po jednej na wykryty profil,
 // na koncu "Nowe konto". Kolejnosc odpowiada indeksom obslugiwanym w wWinMain.
-std::vector<ChooserItem> BuildChooserItems(const std::vector<std::wstring>& profiles) {
+std::vector<ChooserItem> BuildChooserItems(const std::vector<std::wstring>& profiles,
+                                           const std::vector<ProfileLabel>& labels) {
     std::vector<ChooserItem> items;
     items.reserve(profiles.size() + 2);
 
     // Konto 1 jest profilem domyslnym: to ono startuje przy uruchomieniu Claude
     // z menu Start, z paska zadan i przy otwarciu linku claude://.
-    items.push_back({L"Konto 1",
-                     L"To samo, które otwiera się z menu Start i z paska zadań",
-                     true});
+    ChooserItem defaultItem;
+    defaultItem.isDefault  = true;
+    defaultItem.profileKey = kDefaultProfileKey;
+    FormatCard(kDefaultProfileKey, LabelFor(labels, kDefaultProfileKey), &defaultItem.title,
+               &defaultItem.detail);
+    items.push_back(defaultItem);
 
     for (const std::wstring& profile : profiles) {
-        const int number = ProfileNumber(profile);
-        const std::wstring title = number > 0 ? L"Konto " + std::to_wstring(number) : profile;
-        items.push_back({title, L"Osobne logowanie, własne okno i ustawienia", false});
+        ChooserItem item;
+        item.profileKey = profile;
+        FormatCard(profile, LabelFor(labels, profile), &item.title, &item.detail);
+        items.push_back(item);
     }
 
     // Sposob logowania jest tu podany wprost, bo to najczestsza pulapka: link
     // claude:// jest zarejestrowany w systemie raz, wiec przekierowanie z Google
     // zawsze wraca do konta 1 i logowanie przez Google w nowym profilu nie zadziala.
-    items.push_back({L"Nowe konto",
-                     L"Logowanie tylko mailem i kodem, nie przez Google",
-                     false});
+    // Karta nie ma klucza profilu - nie ma jeszcze czego nazywac.
+    ChooserItem newItem;
+    newItem.title  = L"Nowe konto";
+    newItem.detail = L"Logowanie tylko mailem i kodem, nie przez Google";
+    items.push_back(newItem);
+
     return items;
 }
 
@@ -641,15 +882,10 @@ bool LaunchWithProfile(const std::wstring& profileName) {
 // pokazalo okno bledu: kazda decyzja i kazdy kod bledu z LaunchWithProfile /
 // LaunchDefaultProfile trafia tutaj, wiec wystarczy przeczytac ten plik.
 void WriteLog(const std::wstring& message) {
-    PWSTR localAppData = nullptr;
-    if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &localAppData))) {
+    const std::wstring dir = AppDataDir();
+    if (dir.empty()) {
         return;
     }
-    const std::wstring kkrDir = std::wstring(localAppData) + L"\\KKr";
-    const std::wstring dir    = kkrDir + L"\\ClaudeProfiles";
-    CoTaskMemFree(localAppData);
-    CreateDirectoryW(kkrDir.c_str(), nullptr);
-    CreateDirectoryW(dir.c_str(), nullptr);
 
     const HANDLE file = CreateFileW((dir + L"\\claude-profiles.log").c_str(), FILE_APPEND_DATA,
                                     FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
@@ -700,11 +936,30 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     bool help = false;
     bool invalid = false;
 
+    // --name nadaje nazwe i konczy prace, nie uruchamiajac Claude. Dzieki temu
+    // nazwy da sie ustawiac skryptem, a sama funkcja jest sprawdzalna bez okna.
+    std::wstring nameKey;
+    std::wstring nameValue;
+    bool renaming = false;
+
     for (int i = 1; i < argc && !help && !invalid; ++i) {
         const std::wstring arg = argv[i];
         if (arg == L"--profile" && i + 1 < argc) {
             profile = argv[++i];
             hasTarget = true;
+        } else if (arg == L"--name" && i + 2 < argc) {
+            const std::wstring target = argv[++i];
+            nameValue = argv[++i];
+            // Numer jest tu wygodniejszy niz nazwa katalogu, bo tak samo wskazuje
+            // sie konto przy uruchamianiu: "--name 2 Praca".
+            if (IsPositiveNumber(target)) {
+                const int number = _wtoi(target.c_str());
+                nameKey = (number <= 1) ? kDefaultProfileKey
+                                        : kProfilePrefix + std::to_wstring(number);
+            } else {
+                nameKey = target;
+            }
+            renaming = true;
         } else if (arg == L"--help" || arg == L"-h" || arg == L"/?") {
             help = true;
         } else if (IsPositiveNumber(arg)) {
@@ -719,9 +974,26 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
     LocalFree(argv);
 
-    WriteLog(help ? L"tryb: --help" : invalid ? L"tryb: nieprawidlowe argumenty"
+    WriteLog(renaming ? L"tryb: --name " + nameKey
+             : help ? L"tryb: --help" : invalid ? L"tryb: nieprawidlowe argumenty"
              : hasTarget ? L"tryb: bezposredni, profil=" + (profile.empty() ? std::wstring(L"<domyslny>") : profile)
              : L"tryb: okno wyboru konta");
+
+    // Nadanie nazwy konczy prace od razu. Nie wymaga ani COM, ani obecnosci Claude -
+    // to tylko wpis w pliku tekstowym, wiec dziala takze przed instalacja aplikacji.
+    if (renaming) {
+        const bool stored = StoreProfileLabel(nameKey, nameValue);
+        WriteLog(stored ? L"nazwa zapisana: " + nameKey + L"=" + nameValue
+                        : L"nie udalo sie zapisac nazwy " + nameKey);
+        if (!stored) {
+            ShowError(L"Nie udało się zapisać nazwy",
+                      L"Nazwy kont są trzymane w pliku\n"
+                      L"%LOCALAPPDATA%\\KKr\\ClaudeProfiles\\profile-names.txt\n\n"
+                      L"Sprawdź, czy nie jest otwarty w innym programie.");
+        }
+        WriteLog(L"=== koniec ===  kod wyjscia=" + std::to_wstring(stored ? 0 : 1));
+        return stored ? 0 : 1;
+    }
 
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) {
         WriteLog(L"CoInitializeEx nie powiodlo sie");
@@ -758,7 +1030,9 @@ int APIENTRY wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             profilesFolder = RoamingAppData();
         }
 
-        const int choice = ShowChooser(instance, BuildChooserItems(profiles), profilesFolder);
+        const std::vector<ProfileLabel> labels = LoadProfileLabels();
+        const int choice = ShowChooser(instance, BuildChooserItems(profiles, labels), profilesFolder,
+                                       &ApplyProfileLabel);
         if (choice == kNoChoice) {
             exitCode = invalid ? 2 : 0;
         } else if (choice == 0) {

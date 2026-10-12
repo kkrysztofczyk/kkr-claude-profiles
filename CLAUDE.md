@@ -67,6 +67,19 @@ ma przycisk prowadzący do pobrania aplikacji.
 profili leżą naprawdę (ścieżka zwirtualizowana, nie ta z `--user-data-dir`). Ścieżkę
 podaje `main.cpp` przez trzeci argument `ShowChooser()`; pusty ciąg ukrywa przycisk.
 
+**Nazwa konta to wyłącznie etykieta.** Katalog profilu zostaje `Claude-kontoN` — jego
+przemianowanie wymagałoby przeniesienia danych w obu lokalizacjach naraz (rzeczywistej
+i zwirtualizowanej), zepsułoby działającą instancję Claude i groziło utratą zalogowanej
+sesji. Nazwy leżą w `profile-names.txt` obok logu, w formacie `klucz=nazwa`; kluczem jest
+nazwa katalogu albo `default` dla konta domyślnego. Teksty kart powstają **wyłącznie**
+w `FormatCard()` w `main.cpp` — `chooser.cpp` dostaje je przez `RenameHandler`, żeby
+reguła nie była powielona w dwóch plikach.
+
+**Ołówek zmiany nazwy pokazuje się pod myszą, a przy fokusie dopiero po użyciu
+klawiatury** (`State::keyboardUsed`). Pierwsza wersja pokazywała go przy każdym fokusie
+i efekt był taki, że na pierwszej karcie wisiał na stałe, a na pozostałych nie. Siedzi
+w rogu karty, a nie na jej środku, bo w środek łatwo trafić, celując w kartę.
+
 **Log jest pierwszym miejscem do zajrzenia:**
 `%LOCALAPPDATA%\KKr\ClaudeProfiles\claude-profiles.log`. Notuje tryb, ustaloną ścieżkę
 pakietu, wybraną kartę, każdą próbę uruchomienia z kodem błędu i wynik weryfikacji.

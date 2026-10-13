@@ -51,7 +51,7 @@ jobs:
       # i procesem budowania, a nie tylko sam ze soba. Weryfikacja u uzytkownika:
       #   gh attestation verify claude-profiles.exe --repo <owner>/<repo>
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/claude-profiles.exe
 

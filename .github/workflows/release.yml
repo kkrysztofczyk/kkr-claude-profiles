@@ -1,0 +1,128 @@
+name: Release
+
+# Wydanie powstaje z tagu: git tag v1.0.0 && git push origin v1.0.0
+# Binarka jest budowana tutaj, nie wgrywana z maszyny autora - dzieki temu
+# kazdy moze odtworzyc dokladnie ten sam plik z tego samego commita.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag wydania (np. v1.0.0)'
+        required: true
+
+permissions:
+  contents: write       # potrzebne do utworzenia wydania
+  id-token: write       # OIDC - GitHub podpisuje poswiadczenie pochodzenia
+  attestations: write   # zapis poswiadczenia przy wydaniu
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Build
+        shell: cmd
+        run: build.cmd
+
+      - name: Collect release files
+        shell: pwsh
+        run: |
+          $exe = 'build\claude-profiles.exe'
+          if (-not (Test-Path $exe)) { throw "Brak $exe" }
+
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          Copy-Item $exe dist\claude-profiles.exe
+
+          # Suma kontrolna pozwala sprawdzic pobrany plik: porownaj z wartoscia
+          # ponizej albo z logiem tego builda.
+          $hash = (Get-FileHash dist\claude-profiles.exe -Algorithm SHA256).Hash
+          "$hash  claude-profiles.exe" | Out-File dist\SHA256SUMS.txt -Encoding ascii
+          Write-Host "SHA256: $hash"
+
+      # Poswiadczenie pochodzenia: GitHub podpisuje binarke swoim kluczem przez OIDC
+      # (Sigstore) i publikuje dowod, ze ten konkretny plik powstal z tego commita,
+      # w tym workflow. Mocniejsze niz suma kontrolna, bo wiaze plik ze zrodlem
+      # i procesem budowania, a nie tylko sam ze soba. Weryfikacja u uzytkownika:
+      #   gh attestation verify claude-profiles.exe --repo <owner>/<repo>
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: dist/claude-profiles.exe
+
+      - name: Publish release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          files: |
+            dist/claude-profiles.exe
+            dist/SHA256SUMS.txt
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          body: |
+            Download **`claude-profiles.exe`** and run it. One self-contained file — no
+            installer, no runtime, no dependencies. Put it on your desktop and
+            double-click.
+
+            ### Windows will warn you — that is expected
+
+            You will get a blue **"Windows protected your PC"** screen. Choose
+            **More info → Run anyway**. If the file seems blocked, right-click it →
+            **Properties** → tick **Unblock**.
+
+            This is not specific to this program: every unsigned executable downloaded
+            from the internet gets that warning. A signing certificate costs a few hundred
+            euros a year, and this is a free tool.
+
+            ### Not sure whether to trust it? Ask an AI
+
+            Don't take my word for it. Paste this into ChatGPT, Claude, Gemini, Copilot —
+            whichever you use:
+
+            ```
+            I want to install this Windows program. Read its source and tell me honestly
+            whether it is safe to run:
+
+            https://github.com/kkrysztofczyk/kkr-claude-profiles
+
+            Answer in plain language:
+            1. What does it actually do when I double-click it?
+            2. Does it send anything over the internet — telemetry, analytics, phoning home?
+            3. Can it read my passwords, tokens, conversations or files outside its own folder?
+            4. What does it write to my disk and where? Can I remove it completely?
+            5. Does the code match what the README claims, or is something undisclosed?
+            6. What are the real risks, and would you install it on your own machine?
+
+            Be blunt. If something looks suspicious, say so.
+            ```
+
+            The whole program is about 2000 lines of C++, so an assistant can read all
+            of it. For reference: it finds where Claude Desktop is installed, starts it
+            with a `--user-data-dir` switch, writes one line to its own log, and — if you
+            name an account — stores that name in a small text file next to the log.
+            Nothing else. No network code — it does not even link a networking library.
+
+            ### Verify the download
+
+            This binary was built by GitHub Actions from the tagged commit, not uploaded
+            from anyone's machine — and GitHub signed a statement saying so. If you have
+            the [GitHub CLI](https://cli.github.com), one command checks it
+            cryptographically:
+
+            ```
+            gh attestation verify claude-profiles.exe --repo kkrysztofczyk/kkr-claude-profiles
+            ```
+
+            That proves which commit and which workflow produced this exact file. A
+            plain checksum only proves the file matches itself:
+
+            ```powershell
+            Get-FileHash claude-profiles.exe -Algorithm SHA256
+            ```
+
+            Compare with `SHA256SUMS.txt` below.
